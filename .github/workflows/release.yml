@@ -50,22 +50,17 @@ jobs:
             $ver = $Matches[1]
           }
           else {
-            $lastTag = git tag --list "v[0-9]*.[0-9]*.[0-9]*" --sort=-v:refname | Select-Object -First 1
-            if (-not $lastTag) {
-              $ver = "1.0.0"
+            $proj = Get-Content "Orion.vcxproj" -Raw
+            if ($proj -match '<OrionVersion[^>]*>([^<]+)</OrionVersion>') {
+              $ver = $Matches[1].Trim()
             }
             else {
-              $cleanTag = $lastTag.TrimStart('v')
-              $parts = $cleanTag.Split('.')
-              $major = [int]$parts[0]
-              $minor = [int]$parts[1]
-              $patch = [int]($parts[2] -replace '[^0-9].*$', '')
-              $ahead = [int](git rev-list "$lastTag..HEAD" --count)
-              if ($ahead -le 0) {
-                $ver = "$major.$minor.$patch"
+              $lastTag = git tag --list "v[0-9]*.[0-9]*.[0-9]*" --sort=-v:refname | Select-Object -First 1
+              if (-not $lastTag) {
+                $ver = "1.0.0"
               }
               else {
-                $ver = "$major.$minor.$($patch + $ahead)"
+                $ver = $lastTag.TrimStart('v')
               }
             }
           }

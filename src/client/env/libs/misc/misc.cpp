@@ -413,7 +413,7 @@ int getgenv(lua_State* L)
     return 1;
 }
 #ifndef ORION_VERSION
-#define ORION_VERSION "1.0.4"
+#define ORION_VERSION "1.0.5"
 #endif
 
 int identifyexecutor(lua_State* L)
