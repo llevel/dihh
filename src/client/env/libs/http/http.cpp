@@ -490,7 +490,7 @@ static void http_cache_store(const std::string& url, const std::string& body)
 
 static char kHttpErrorMarker = 0;
 
-int module::core::environment::c_http::http_get_cont(lua_State* L, int)
+void module::core::environment::c_http::check_http_error(lua_State* L, int)
 {
     const int top = lua_gettop(L);
     if (top >= 2 && lua_islightuserdata(L, top - 1) && lua_touserdata(L, top - 1) == &kHttpErrorMarker)
@@ -498,7 +498,12 @@ int module::core::environment::c_http::http_get_cont(lua_State* L, int)
         const char* err = lua_tostring(L, top);
         luaL_error(L, ("%s"), err ? err : ("HttpGet failed"));
     }
-    return top >= 1 ? 1 : 0;
+}
+
+int module::core::environment::c_http::http_get_cont(lua_State* L, int status)
+{
+    check_http_error(L, status);
+    return lua_gettop(L) >= 1 ? 1 : 0;
 }
 
 inline int module::core::environment::c_http::http_get(lua_State* L)

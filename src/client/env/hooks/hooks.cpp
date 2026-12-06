@@ -737,14 +737,34 @@ int newindex_hook(lua_State* L)
     return original_newindex(L);
 }
 
+static std::mutex g_namecallYieldMutex;
+static std::unordered_map<uint64_t, int> g_namecallYieldNargs;
+
+static inline uint64_t MakeNamecallYieldKey(lua_State* L) noexcept
+{
+    const int depth = (L && L->ci && L->base_ci) ? static_cast<int>(L->ci - L->base_ci) : 0;
+    return reinterpret_cast<uintptr_t>(L) ^ (static_cast<uint64_t>(depth & 0xFFFF) << 48);
+}
+
+static inline int RecordNamecallResult(lua_State* L, int nargs, int ret)
+{
+    if (ret < 0 || L->status == LUA_YIELD)
+    {
+        std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
+        g_namecallYieldNargs[MakeNamecallYieldKey(L)] = nargs;
+    }
+    return ret;
+}
+
 int namecall_hook(lua_State* L)
 {
     Closures::RestoreNamecallAtom(L);
     sync_executor_tls_capabilities(L);
+    const int entryNargs = lua_gettop(L);
     const bool executorState = is_executor_state(L);
 
     if (!executorState && !has_hooked_c_closure() && Shared::HiddenGuiPtr.load(std::memory_order_acquire) == 0)
-        return original_namecall(L);
+        return RecordNamecallResult(L, entryNargs, original_namecall(L));
 
     std::string scratch;
     std::string_view key;
@@ -757,7 +777,7 @@ int namecall_hook(lua_State* L)
     }
 
     if (key.empty())
-        return original_namecall(L);
+        return RecordNamecallResult(L, entryNargs, original_namecall(L));
 
     if (!executorState && Shared::HiddenGuiPtr.load(std::memory_order_acquire) != 0)
     {
@@ -800,12 +820,12 @@ int namecall_hook(lua_State* L)
             // entrypoint relies on its own closure's upvalues and crashes when
             // invoked under the generic __namecall frame.
             FilterPreloadAsyncList(L, 2);
-            return original_namecall(L);
+            return RecordNamecallResult(L, entryNargs, original_namecall(L));
         }
     }
 
     if (!executorState && !has_hooked_c_closure())
-        return original_namecall(L);
+        return RecordNamecallResult(L, entryNargs, original_namecall(L));
 
     if (executorState)
     {
@@ -833,30 +853,30 @@ int namecall_hook(lua_State* L)
             {
                 lua_insert(L, 1);
                 luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
-                return Closures::finish_yieldable_call(L);
+                return RecordNamecallResult(L, entryNargs, Closures::finish_yieldable_call(L));
             }
             lua_pop(L, 1);
         }
         if (key == "HttpGet" || key == "HttpGetAsync")
-            return module::core::environment::c_http::http_get(L);
+            return RecordNamecallResult(L, entryNargs, module::core::environment::c_http::http_get(L));
         else if (key == "HttpPost" || key == "HttpPostAsync")
-            return module::core::environment::c_http::http_post(L);
+            return RecordNamecallResult(L, entryNargs, module::core::environment::c_http::http_post(L));
         else if (key == "GetObjects" || key == "GetObjectsAsync")
-            return Miscellaneous::GetObjects(L);
+            return RecordNamecallResult(L, entryNargs, Miscellaneous::GetObjects(L));
         else if (key == "BindToRenderStep")
         {
             Signals::RecordRenderStepBinding(L);
-            return original_namecall(L);
+            return RecordNamecallResult(L, entryNargs, original_namecall(L));
         }
         else if (key == "UnbindFromRenderStep")
         {
             Signals::ForgetRenderStepBindingByArg(L);
-            return original_namecall(L);
+            return RecordNamecallResult(L, entryNargs, original_namecall(L));
         }
     }
 
     if (!has_hooked_c_closure() || (Shared::RobloxState && L->global != Shared::RobloxState->global))
-        return original_namecall(L);
+        return RecordNamecallResult(L, entryNargs, original_namecall(L));
 
     // A shared method hook applies to every caller of that closure, including
     // ordinary game threads. Executor-specific methods remain in the gate above.
@@ -882,7 +902,7 @@ int namecall_hook(lua_State* L)
     if (lookupStatus != LUA_OK)
     {
         lua_pop(L, 1);
-        return original_namecall(L);
+        return RecordNamecallResult(L, entryNargs, original_namecall(L));
     }
     if (lua_isfunction(L, -1))
     {
@@ -896,16 +916,29 @@ int namecall_hook(lua_State* L)
         {
             lua_insert(L, 1);
             luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
-            return Closures::finish_yieldable_call(L);
+            return RecordNamecallResult(L, entryNargs, Closures::finish_yieldable_call(L));
         }
     }
     lua_pop(L, 1);
-    return original_namecall(L);
+    return RecordNamecallResult(L, entryNargs, original_namecall(L));
 }
 
 static int namecall_cont(lua_State* L, int status)
 {
-    return module::core::environment::c_http::http_get_cont(L, status);
+    int savedNargs = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
+        const uint64_t key = MakeNamecallYieldKey(L);
+        auto it = g_namecallYieldNargs.find(key);
+        if (it != g_namecallYieldNargs.end())
+        {
+            savedNargs = it->second;
+            g_namecallYieldNargs.erase(it);
+        }
+    }
+    module::core::environment::c_http::check_http_error(L, status);
+    const int top = lua_gettop(L);
+    return (top > savedNargs) ? (top - savedNargs) : 0;
 }
 
 static std::unordered_map<Closure*, lua_CFunction> g_extraIndexOriginals;
