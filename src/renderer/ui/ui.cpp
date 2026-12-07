@@ -956,13 +956,23 @@ void module::core::graphics::ui::c_ui::draw()
             dl->AddText(bold_font, brand_sz, ImVec2(origin.x + 14.0f * scale, origin.y + (topbar_h - brand_sz) * 0.5f),
                         kTextPrimary, "ORION");
 
+            const float brand_w = bold_font->CalcTextSizeA(brand_sz, FLT_MAX, 0.0f, "ORION").x;
+            const float ver_sz = GetFontSize() * 0.85f;
+#ifdef ORION_VERSION
+            const char* ver_label = "v" ORION_VERSION;
+#else
+            const char* ver_label = "v1.0.9";
+#endif
+            const float ver_x = origin.x + 20.0f * scale + brand_w;
+            dl->AddText(GetFont(), ver_sz, ImVec2(ver_x, origin.y + (topbar_h - ver_sz) * 0.5f),
+                        kTextSecondary, ver_label);
+
             const std::string update_status = Updater::GetStatusMessage();
             if (!update_status.empty())
             {
-                const float brand_w = bold_font->CalcTextSizeA(brand_sz, FLT_MAX, 0.0f, "ORION").x;
-                const float badge_sz = GetFontSize() * 0.85f;
-                dl->AddText(GetFont(), badge_sz,
-                            ImVec2(origin.x + 22.0f * scale + brand_w, origin.y + (topbar_h - badge_sz) * 0.5f),
+                const float ver_w = GetFont()->CalcTextSizeA(ver_sz, FLT_MAX, 0.0f, ver_label).x;
+                dl->AddText(GetFont(), ver_sz,
+                            ImVec2(ver_x + ver_w + 8.0f * scale, origin.y + (topbar_h - ver_sz) * 0.5f),
                             IM_COL32(110, 220, 145, 255), update_status.c_str());
             }
 
