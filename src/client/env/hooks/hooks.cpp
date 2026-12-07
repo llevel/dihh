@@ -803,7 +803,7 @@ int namecall_hook(lua_State* L)
                 }
                 lua_remove(L, tblIdx);
             }
-            return res;
+            return RecordNamecallResult(L, entryNargs, res);
         }
         if (key == "FindFirstChild" || key == "FindFirstChildOfClass" || key == "FindFirstChildWhichIsA" ||
             key == "WaitForChild")
@@ -814,7 +814,7 @@ int namecall_hook(lua_State* L)
                 lua_pop(L, 1);
                 lua_pushnil(L);
             }
-            return res;
+            return RecordNamecallResult(L, entryNargs, res);
         }
         if (key == "PreloadAsync" && lua_isuserdata(L, 1) && lua_gettop(L) >= 2 && lua_istable(L, 2))
         {
