@@ -598,6 +598,9 @@ static void StartHangWatchdogOnce()
         .detach();
 }
 
+static std::mutex g_ArmedTpMutex;
+static std::vector<std::string> g_ArmedTpScripts;
+
 void Reset()
 {
     Shared::JobStepLocked = true;
@@ -630,6 +633,11 @@ void Reset()
     {
         std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
         Shared::ExecutionRequests.clear();
+        Shared::CompiledExecutionRequests.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_ArmedTpMutex);
+        g_ArmedTpScripts.clear();
     }
     {
         std::unique_lock<std::shared_mutex> lock(Shared::ExecutorClosuresMutex);
@@ -639,6 +647,58 @@ void Reset()
 
     // ImGui belongs to the render thread; this runs on the game thread.
     module::core::graphics::ui::c_ui::queue_toast("TPHandler", "Cleanup done");
+}
+
+static int RunArmedTeleportScripts(lua_State*)
+{
+    std::vector<std::string> scripts;
+    {
+        std::lock_guard<std::mutex> lock(g_ArmedTpMutex);
+        scripts.swap(g_ArmedTpScripts);
+    }
+    for (std::string& script : scripts)
+    {
+        if (!script.empty())
+            task_scheduler::RequestExecution(std::move(script));
+    }
+    return 0;
+}
+
+static void DispatchTeleportQueue()
+{
+    std::vector<std::string> pendingTeleportScripts;
+    {
+        std::lock_guard<std::mutex> lock(Shared::TeleportQueueMutex);
+        pendingTeleportScripts.swap(Shared::TeleportQueue);
+    }
+    if (pendingTeleportScripts.empty())
+        return;
+
+    {
+        std::lock_guard<std::mutex> lock(g_ArmedTpMutex);
+        for (std::string& script : pendingTeleportScripts)
+        {
+            if (!script.empty())
+                g_ArmedTpScripts.push_back(std::move(script));
+        }
+        if (g_ArmedTpScripts.empty())
+            return;
+    }
+
+    if (Shared::ExploitThread)
+    {
+        lua_pushcclosure(Shared::ExploitThread, RunArmedTeleportScripts, "__orion_dispatch_tp", 0);
+        lua_setglobal(Shared::ExploitThread, "__orion_dispatch_tp");
+    }
+
+    LOGF("TaskScheduler", "Arming %zu queued teleport script(s) for post-load dispatch", pendingTeleportScripts.size());
+    task_scheduler::RequestExecution(
+        "if not game:IsLoaded() then game.Loaded:Wait() end\n"
+        "local p = game:GetService('Players')\n"
+        "local t0 = os.clock()\n"
+        "while not p.LocalPlayer and (os.clock() - t0) < 10 do task.wait() end\n"
+        "task.wait(0.25)\n"
+        "if __orion_dispatch_tp then __orion_dispatch_tp() end");
 }
 
 static bool InitializeGameImpl()
@@ -695,6 +755,8 @@ static bool InitializeGameImpl()
     LastSchedulerError.clear();
     LOGF("TaskScheduler", "Execution initialized: context=%p main=%p executor=%p",
          reinterpret_cast<void*>(ScriptContext), MainThread, Shared::ExploitThread);
+
+    DispatchTeleportQueue();
 
     return true;
 }
