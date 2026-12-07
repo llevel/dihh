@@ -39,7 +39,8 @@ int module::core::graphics::ui::c_ui::tab_counter = 0;
 int module::core::graphics::ui::c_ui::current_script = 0;
 
 static const char* script_labels[] = {"infinite_yield.lua", "unc_check.lua", "vuln_test.lua", "unnamed_esp.lua",
-                                      "myriad.lua",         "sunc.lua",      "cobalt.lua",    "dex.lua"};
+                                      "myriad.lua",         "sunc.lua",      "cobalt.lua",    "dex.lua",
+                                      "executor_tester.lua"};
 
 static const char* script_sources[] = {
     ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source\"))()"),
@@ -55,7 +56,8 @@ static const char* script_sources[] = {
     ("getgenv().sUNCDebug = {[\"printcheckpoints\"] = false, [\"delaybetweentests\"] = 0, [\"printtesttimetaken\"] = "
      "false} loadstring(game:HttpGet(\"https://script.sunc.su/\"))()"),
     ("loadstring(game:HttpGet(\"https://github.com/notpoiu/cobalt/releases/latest/download/Cobalt.luau\"))()"),
-    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/infyiff/backup/main/dex.lua\"))()")};
+    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/infyiff/backup/main/dex.lua\"))()"),
+    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/GmilerlolYT/ExecutorTester/refs/heads/main/Hi\"))()")};
 
 namespace
 {
