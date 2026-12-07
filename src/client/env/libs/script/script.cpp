@@ -907,7 +907,7 @@ void PushGCObjects(lua_State* L, bool includeTables)
     lua_rawcheckstack(L, 4);
     luaC_threadbarrier(L);
 
-    lua_newtable(L);
+    lua_createtable(L, 8192, 0);
     lua_newtable(L);
 
     lua_pushstring(L, ("kvs"));

@@ -2176,6 +2176,20 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("getobjectreferences"), getobjectreferences, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getfunctionreferences"), getfunctionreferences, Miscellaneous::funcnameinc++);
     RegisterMessageBoxGlobal(L);
+
+    std::thread(
+        []()
+        {
+            if (Tovek::DecompilerPath().empty())
+                return;
+            cpr::Response probe = cpr::Get(cpr::Url{("http://127.0.0.1:3000/")}, cpr::Timeout{150});
+            if (probe.status_code == 0)
+            {
+                std::wstring err;
+                Tovek::LaunchServer(err);
+            }
+        })
+        .detach();
 }
 
 void ResetLibraryState()

@@ -59,33 +59,45 @@ int Instance::getinstances(lua_State* L)
     std::vector<int> nilParentRefs;
     if (lua_istable(L, -1))
     {
+        // Snapshot userdata entries before calling typeof/__index so GC on the weak bridge table cannot disrupt lua_next.
+        lua_newtable(L);
+        const int snapIdx = lua_gettop(L);
+        int rawCount = 0;
+
         lua_pushnil(L);
-        while (lua_next(L, -2) != 0)
+        while (lua_next(L, -3) != 0)
         {
             if (lua_type(L, -1) == LUA_TUSERDATA)
+                lua_rawseti(L, snapIdx, ++rawCount);
+            else
+                lua_pop(L, 1);
+        }
+
+        for (int i = 1; i <= rawCount; ++i)
+        {
+            lua_rawgeti(L, snapIdx, i);
+            const char* tn = luaL_typename(L, -1);
+            if (tn && strcmp(tn, ("Instance")) == 0)
             {
-                const char* tn = luaL_typename(L, -1);
-                if (tn && strcmp(tn, ("Instance")) == 0)
+                if (seen.insert(lua_touserdata(L, -1)).second)
                 {
-                    if (seen.insert(lua_touserdata(L, -1)).second)
+                    lua_pushvalue(L, -1);
+                    lua_rawseti(L, resultIdx, ++index);
+
+                    lua_getfield(L, -1, ("Parent"));
+                    const bool isNilParent = lua_isnil(L, -1);
+                    lua_pop(L, 1);
+                    if (isNilParent)
                     {
                         lua_pushvalue(L, -1);
-                        lua_rawseti(L, resultIdx, ++index);
-
-                        lua_getfield(L, -1, ("Parent"));
-                        const bool isNilParent = lua_isnil(L, -1);
+                        nilParentRefs.push_back(lua_ref(L, -1));
                         lua_pop(L, 1);
-                        if (isNilParent)
-                        {
-                            lua_pushvalue(L, -1);
-                            nilParentRefs.push_back(lua_ref(L, -1));
-                            lua_pop(L, 1);
-                        }
                     }
                 }
             }
             lua_pop(L, 1);
         }
+        lua_pop(L, 1); // snapIdx
     }
     lua_pop(L, 2);
 

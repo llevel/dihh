@@ -226,6 +226,7 @@ static bool is_executor_state(lua_State* L)
     // identify executor threads by capabilities or executor-tagged callstack frames.
     if (L->ci && L->base_ci)
     {
+        std::shared_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex, std::defer_lock);
         for (CallInfo* ci = L->ci; ci > L->base_ci; --ci)
         {
             if (!ci->func || !ttisfunction(ci->func))
@@ -238,7 +239,8 @@ static bool is_executor_state(lua_State* L)
             }
             else
             {
-                std::shared_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
+                if (!lk.owns_lock())
+                    lk.lock();
                 if (Shared::ExecutorClosures.contains(cl))
                     return true;
             }

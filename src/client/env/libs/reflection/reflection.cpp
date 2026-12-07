@@ -498,6 +498,15 @@ ScopedScriptable::ScopedScriptable(lua_State* L, int udIndex, const char* propNa
     if (scriptable_overrides.empty() || !L || !lua_isuserdata(L, udIndex) || !propName || !propName[0])
         return;
 
+    if (lua_objlen(L, udIndex) < sizeof(uintptr_t))
+        return;
+    const uintptr_t fastInst = seh_read_ptr(reinterpret_cast<uintptr_t>(lua_touserdata(L, udIndex)));
+    if (!fastInst)
+        return;
+    auto instIt = scriptable_overrides.find(fastInst);
+    if (instIt == scriptable_overrides.end() || instIt->second.empty())
+        return;
+
     uintptr_t inst = 0;
     uintptr_t prop = 0;
     if (udIndex == 1 && lua_isstring(L, 2))
@@ -507,17 +516,18 @@ ScopedScriptable::ScopedScriptable(lua_State* L, int udIndex, const char* propNa
     }
     else
     {
-        inst = seh_read_ptr(reinterpret_cast<uintptr_t>(lua_touserdata(L, udIndex)));
-        if (!inst)
-            return;
+        inst = fastInst;
         prop = get_instance_prop_by_name(L, inst, propName);
         if (!prop)
             return;
     }
 
-    auto instIt = scriptable_overrides.find(inst);
-    if (instIt == scriptable_overrides.end())
-        return;
+    if (inst != fastInst)
+    {
+        instIt = scriptable_overrides.find(inst);
+        if (instIt == scriptable_overrides.end())
+            return;
+    }
 
     auto propIt = instIt->second.find(prop);
     if (propIt == instIt->second.end())
@@ -589,6 +599,15 @@ bool try_push_overridden_property(lua_State* L, int udIndex, const char* propNam
     if (scriptable_overrides.empty() || !L || !lua_isuserdata(L, udIndex) || !propName || !propName[0])
         return false;
 
+    if (lua_objlen(L, udIndex) < sizeof(uintptr_t))
+        return false;
+    const uintptr_t fastInst = seh_read_ptr(reinterpret_cast<uintptr_t>(lua_touserdata(L, udIndex)));
+    if (!fastInst)
+        return false;
+    auto instIt = scriptable_overrides.find(fastInst);
+    if (instIt == scriptable_overrides.end() || instIt->second.empty())
+        return false;
+
     uintptr_t inst = 0;
     uintptr_t prop = 0;
     if (udIndex == 1 && lua_isstring(L, 2))
@@ -598,17 +617,18 @@ bool try_push_overridden_property(lua_State* L, int udIndex, const char* propNam
     }
     else
     {
-        inst = seh_read_ptr(reinterpret_cast<uintptr_t>(lua_touserdata(L, udIndex)));
-        if (!inst)
-            return false;
+        inst = fastInst;
         prop = get_instance_prop_by_name(L, inst, propName);
         if (!prop)
             return false;
     }
 
-    auto instIt = scriptable_overrides.find(inst);
-    if (instIt == scriptable_overrides.end())
-        return false;
+    if (inst != fastInst)
+    {
+        instIt = scriptable_overrides.find(inst);
+        if (instIt == scriptable_overrides.end())
+            return false;
+    }
 
     auto propIt = instIt->second.find(prop);
     if (propIt == instIt->second.end() || !propIt->second)

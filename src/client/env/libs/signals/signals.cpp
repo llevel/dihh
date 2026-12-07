@@ -284,11 +284,16 @@ static connection_struct* get_con_from_table(lua_State* L, int idx)
     return con;
 }
 
+static bool connection_once_state(uintptr_t connection, bool retire);
+
 static bool con_enabled(connection_struct* con)
 {
-    if (!con || !con->connection)
+    if (!con || !con->connection || !con->IsValid)
         return false;
-    connection_is_disconnected(0);
+    if (connection_is_disconnected(con->connection))
+        return false;
+    if (connection_once_state(con->connection, false))
+        return false;
     if (g_disabled_slot_funcs.count(con->connection) > 0)
         return false;
     std::uintptr_t val = 0;
