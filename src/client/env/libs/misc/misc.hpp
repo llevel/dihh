@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/module_info.hpp"
+
 #include <lstate.h>
 #include <lualib.h>
 
@@ -14,8 +16,8 @@ namespace Tovek
 {
 inline constexpr const char* kHost = "127.0.0.1";
 inline constexpr int kPort = 3000;
-inline constexpr const char* kRawUrl = "http://127.0.0.1:3000/decompile/raw";
-inline constexpr const wchar_t* kExeName = L"decompiler.exe";
+inline constexpr const char* kRawUrl = ModuleInfo::DecompilerUrl;
+inline constexpr const wchar_t* kExeName = ModuleInfo::DecompilerFileNameW;
 // Roblox client bytecode: opcodes are stored multiplied by the inverse
 // of this key, and the server decodes with it unless told otherwise.
 inline constexpr unsigned kEncodeKey = 203;

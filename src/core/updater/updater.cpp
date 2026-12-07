@@ -1,6 +1,7 @@
 #include "core/updater/updater.hpp"
 
 #include "core/diagnostics/log.hpp"
+#include "core/module_info.hpp"
 
 #include <Windows.h>
 #include <bcrypt.h>
@@ -21,16 +22,10 @@
 
 #pragma comment(lib, "bcrypt.lib")
 
-#ifndef ORION_VERSION
-#define ORION_VERSION "1.1.0"
-#endif
-
 namespace Updater
 {
 namespace
 {
-constexpr const char* kLatestReleaseUrl = "https://api.github.com/repos/llevel/dihh/releases/latest";
-
 std::atomic<bool> g_Started{false};
 std::mutex g_StatusMutex;
 std::string g_StatusMessage;
@@ -179,7 +174,7 @@ std::unordered_map<std::string, std::string> ParseSha256Sums(const std::string& 
 bool DownloadAndSwap(const std::filesystem::path& targetPath, const std::string& url, const std::string& expectedSha)
 {
     const cpr::Response res =
-        cpr::Get(cpr::Url{url}, cpr::Header{{"User-Agent", "Orion-Updater"}}, cpr::Timeout{60000});
+        cpr::Get(cpr::Url{url}, cpr::Header{{"User-Agent", ModuleInfo::UpdaterUserAgent}}, cpr::Timeout{60000});
     if (res.status_code != 200 || res.text.empty())
     {
         LOGF("Updater", "Download failed for %s (status=%ld)", url.c_str(), res.status_code);
@@ -253,10 +248,10 @@ void RunUpdateCheck()
     const std::filesystem::path dir = dllPath.parent_path();
     CleanupOldFiles(dir);
 
-    const Semver localVer = ParseSemver(ORION_VERSION);
+    const Semver localVer = ParseSemver(ModuleInfo::Version);
     const cpr::Response apiRes =
-        cpr::Get(cpr::Url{kLatestReleaseUrl},
-                 cpr::Header{{"User-Agent", "Orion-Updater"}, {"Accept", "application/vnd.github+json"}},
+        cpr::Get(cpr::Url{ModuleInfo::AutoUpdateUrl},
+                 cpr::Header{{"User-Agent", ModuleInfo::UpdaterUserAgent}, {"Accept", "application/vnd.github+json"}},
                  cpr::Timeout{10000});
 
     if (apiRes.status_code != 200 || apiRes.text.empty())
@@ -280,7 +275,7 @@ void RunUpdateCheck()
     const Semver remoteVer = ParseSemver(tagName);
     if (!IsNewerVersion(remoteVer, localVer))
     {
-        LOGF("Updater", "Up to date (local=%s latest=%s)", ORION_VERSION, tagName.c_str());
+        LOGF("Updater", "Up to date (local=%s latest=%s)", ModuleInfo::Version, tagName.c_str());
         return;
     }
 
@@ -293,38 +288,40 @@ void RunUpdateCheck()
         {
             const std::string name = asset.value("name", "");
             const std::string url = asset.value("browser_download_url", "");
-            if (name == "Module.dll")
+            if (name == ModuleInfo::ModuleAssetName)
                 dllUrl = url;
-            else if (name == "decompiler.exe")
+            else if (name == ModuleInfo::DecompilerAssetName)
                 decompilerUrl = url;
-            else if (name == "SHA256SUMS.txt")
+            else if (name == ModuleInfo::ChecksumsAssetName)
                 sumsUrl = url;
         }
     }
 
     if (dllUrl.empty())
     {
-        LOGF("Updater", "Release %s has no Module.dll asset", tagName.c_str());
+        LOGF("Updater", "Release %s has no %s asset", tagName.c_str(), ModuleInfo::ModuleAssetName);
         return;
     }
 
     std::unordered_map<std::string, std::string> sums;
     if (!sumsUrl.empty())
     {
-        const cpr::Response sumsRes =
-            cpr::Get(cpr::Url{sumsUrl}, cpr::Header{{"User-Agent", "Orion-Updater"}}, cpr::Timeout{10000});
+        const cpr::Response sumsRes = cpr::Get(
+            cpr::Url{sumsUrl}, cpr::Header{{"User-Agent", ModuleInfo::UpdaterUserAgent}}, cpr::Timeout{10000});
         if (sumsRes.status_code == 200)
             sums = ParseSha256Sums(sumsRes.text);
     }
 
-    const std::string expectedDllSha = sums.count("Module.dll") ? sums["Module.dll"] : std::string{};
+    const std::string expectedDllSha =
+        sums.count(ModuleInfo::ModuleAssetName) ? sums[ModuleInfo::ModuleAssetName] : std::string{};
     if (!DownloadAndSwap(dllPath, dllUrl, expectedDllSha))
         return;
 
     if (!decompilerUrl.empty())
     {
-        const std::filesystem::path decPath = dir / L"decompiler.exe";
-        const std::string expectedDecSha = sums.count("decompiler.exe") ? sums["decompiler.exe"] : std::string{};
+        const std::filesystem::path decPath = dir / ModuleInfo::DecompilerFileNameW;
+        const std::string expectedDecSha =
+            sums.count(ModuleInfo::DecompilerAssetName) ? sums[ModuleInfo::DecompilerAssetName] : std::string{};
         const std::string currentDecSha = FileSha256Hex(decPath);
         if (expectedDecSha.empty() || currentDecSha != expectedDecSha)
             DownloadAndSwap(decPath, decompilerUrl, expectedDecSha);

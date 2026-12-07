@@ -2,6 +2,7 @@
 
 #include "core/diagnostics/log.hpp"
 #include "core/globals.hpp"
+#include "core/module_info.hpp"
 #include "core/updater/updater.hpp"
 #include "core/scheduler/scheduler.hpp"
 #include "renderer/anti_afk.hpp"
@@ -954,23 +955,18 @@ void module::core::graphics::ui::c_ui::draw()
             ImFont* bold_font = GetIO().Fonts->Fonts.Size > 2 ? GetIO().Fonts->Fonts[2] : GetFont();
             const float brand_sz = bold_font->FontSize;
             dl->AddText(bold_font, brand_sz, ImVec2(origin.x + 14.0f * scale, origin.y + (topbar_h - brand_sz) * 0.5f),
-                        kTextPrimary, "ORION");
+                        kTextPrimary, ModuleInfo::BrandTitle);
 
-            const float brand_w = bold_font->CalcTextSizeA(brand_sz, FLT_MAX, 0.0f, "ORION").x;
+            const float brand_w = bold_font->CalcTextSizeA(brand_sz, FLT_MAX, 0.0f, ModuleInfo::BrandTitle).x;
             const float ver_sz = GetFontSize() * 0.85f;
-#ifdef ORION_VERSION
-            const char* ver_label = "v" ORION_VERSION;
-#else
-            const char* ver_label = "v1.1.0";
-#endif
             const float ver_x = origin.x + 20.0f * scale + brand_w;
             dl->AddText(GetFont(), ver_sz, ImVec2(ver_x, origin.y + (topbar_h - ver_sz) * 0.5f),
-                        kTextSecondary, ver_label);
+                        kTextSecondary, ModuleInfo::VersionLabel);
 
             const std::string update_status = Updater::GetStatusMessage();
             if (!update_status.empty())
             {
-                const float ver_w = GetFont()->CalcTextSizeA(ver_sz, FLT_MAX, 0.0f, ver_label).x;
+                const float ver_w = GetFont()->CalcTextSizeA(ver_sz, FLT_MAX, 0.0f, ModuleInfo::VersionLabel).x;
                 dl->AddText(GetFont(), ver_sz,
                             ImVec2(ver_x + ver_w + 8.0f * scale, origin.y + (topbar_h - ver_sz) * 0.5f),
                             IM_COL32(110, 220, 145, 255), update_status.c_str());

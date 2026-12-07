@@ -412,19 +412,15 @@ int getgenv(lua_State* L)
     lua_pushvalue(L, LUA_GLOBALSINDEX);
     return 1;
 }
-#ifndef ORION_VERSION
-#define ORION_VERSION "1.1.0"
-#endif
-
 int identifyexecutor(lua_State* L)
 {
-    lua_pushstring(L, ("Orion"));
-    lua_pushstring(L, (ORION_VERSION));
+    lua_pushstring(L, ModuleInfo::ExecutorName);
+    lua_pushstring(L, ModuleInfo::Version);
     return 2;
 }
 int getexecutorname(lua_State* L)
 {
-    lua_pushstring(L, ("Orion"));
+    lua_pushstring(L, ModuleInfo::ExecutorName);
     return 1;
 }
 int GetObjects(lua_State* L)
@@ -959,7 +955,7 @@ int getfflagtype(lua_State* L)
 }
 int getexecutorversion(lua_State* L)
 {
-    lua_pushstring(L, ORION_VERSION);
+    lua_pushstring(L, ModuleInfo::Version);
     return 1;
 }
 int get_process_identifier(lua_State* L)
@@ -1040,7 +1036,7 @@ int gethui(lua_State* L)
     }
     const int guiIdx = lua_gettop(L);
 
-    lua_pushstring(L, ("OrionHiddenGui"));
+    lua_pushstring(L, ModuleInfo::HiddenGuiName);
     lua_setfield(L, guiIdx, ("Name"));
 
     lua_getglobal(L, ("game"));
@@ -2182,7 +2178,7 @@ void register_lib(lua_State* L)
         {
             if (Tovek::DecompilerPath().empty())
                 return;
-            cpr::Response probe = cpr::Get(cpr::Url{("http://127.0.0.1:3000/")}, cpr::Timeout{150});
+            cpr::Response probe = cpr::Get(cpr::Url{ModuleInfo::DecompilerProbeUrl}, cpr::Timeout{150});
             if (probe.status_code == 0)
             {
                 std::wstring err;

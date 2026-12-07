@@ -1,7 +1,8 @@
-﻿#include "core/communication/communication.hpp"
+#include "core/communication/communication.hpp"
 
 #include "core/diagnostics/log.hpp"
 #include "core/globals.hpp"
+#include "core/module_info.hpp"
 #include "core/scheduler/scheduler.hpp"
 
 #include <random>
@@ -96,7 +97,7 @@ void TcpServer()
     Hints.ai_protocol = IPPROTO_TCP;
     Hints.ai_flags = AI_PASSIVE;
 
-    if (getaddrinfo((("127.0.0.1")), (("6969")), &Hints, &Result) != 0)
+    if (getaddrinfo(ModuleInfo::CommHost, ModuleInfo::CommPort, &Hints, &Result) != 0)
     {
         WSACleanup();
         return;
@@ -129,7 +130,7 @@ void TcpServer()
         return;
     }
 
-    LOGF("Communication", "Listening on 127.0.0.1:6969");
+    LOGF("Communication", "Listening on %s:%s", ModuleInfo::CommHost, ModuleInfo::CommPort);
 
     while (true)
     {

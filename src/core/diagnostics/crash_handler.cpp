@@ -1,6 +1,7 @@
 #include "core/diagnostics/crash_handler.hpp"
 
 #include "core/globals.hpp"
+#include "core/module_info.hpp"
 
 #include <Windows.h>
 
@@ -223,7 +224,7 @@ LONG WINAPI Handler(EXCEPTION_POINTERS* ep)
 
         swprintf_s(message, L"A crash occurred.\n\nCrash log:\n%s", path);
 
-        MessageBoxW(nullptr, message, L"Orion", MB_OK | MB_ICONERROR | MB_TOPMOST);
+        MessageBoxW(nullptr, message, ModuleInfo::ExecutorNameW, MB_OK | MB_ICONERROR | MB_TOPMOST);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {

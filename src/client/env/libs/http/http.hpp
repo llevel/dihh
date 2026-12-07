@@ -18,6 +18,7 @@
 #include "client/env/yielding/yielding.hpp"
 #include "core/diagnostics/log.hpp"
 #include "core/globals.hpp"
+#include "core/module_info.hpp"
 #include "core/roblox/offsets/update.hpp"
 
 #include <bcrypt.h>

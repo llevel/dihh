@@ -3,6 +3,7 @@
 #include "core/diagnostics/crash_handler.hpp"
 #include "core/diagnostics/log.hpp"
 #include "core/globals.hpp"
+#include "core/module_info.hpp"
 #include "core/scheduler/scheduler.hpp"
 #include "core/updater/updater.hpp"
 #include "handler/tp_handler.hpp"
@@ -41,9 +42,10 @@ void MainThread(HMODULE hModule)
     Updater::StartBackgroundCheck();
     char appdata[MAX_PATH] = {};
     if (GetEnvironmentVariableA(("APPDATA"), appdata, MAX_PATH) && appdata[0] != '\0')
-        Shared::workspace_folder = std::filesystem::path(appdata) / ("Orion") / ("workspace");
+        Shared::workspace_folder =
+            std::filesystem::path(appdata) / ModuleInfo::ExecutorName / ModuleInfo::WorkspaceSubdir;
     else
-        Shared::workspace_folder = std::filesystem::path(("workspace"));
+        Shared::workspace_folder = std::filesystem::path(ModuleInfo::WorkspaceSubdir);
 
     {
         std::error_code ec;
