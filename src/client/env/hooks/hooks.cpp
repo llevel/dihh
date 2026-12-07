@@ -93,6 +93,7 @@ static const std::unordered_set<std::string_view> blocked_funcs = {
     "CreatePostAsync",
     "DeleteCapture",
     "DeleteCapturesAsync",
+    "PromptAgeVerification",
     "GetCaptureFilePathAsync",
     "GetCaptureUploadDataAsync",
     "GetCaptureSizeAsync",
