@@ -771,7 +771,27 @@ void Render(lua_State* L)
         if (lua_isfunction(L, -1))
         {
             if (lua_pcall(L, 0, 0, 0) != 0)
+            {
+                const char* err = lua_tostring(L, -1);
+                static std::string lastErr;
+                std::string curErr = err ? err : "non-string error";
+                if (curErr != lastErr)
+                {
+                    lastErr = curErr;
+                    lua_getglobal(L, "warn");
+                    if (lua_isfunction(L, -1))
+                    {
+                        lua_pushfstring(L, "[DrawingImmediate] callback error: %s", curErr.c_str());
+                        if (lua_pcall(L, 1, 0, 0) != 0)
+                            lua_pop(L, 1);
+                    }
+                    else
+                    {
+                        lua_pop(L, 1);
+                    }
+                }
                 lua_pop(L, 1);
+            }
         }
         else
         {

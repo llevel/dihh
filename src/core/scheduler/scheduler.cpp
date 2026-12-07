@@ -747,6 +747,7 @@ static bool InitializeGameImpl()
 
     InitializationPhase = "sandbox thread";
     luaL_sandboxthread(Shared::ExploitThread);
+    task_scheduler::SetThreadCapabilities(Shared::ExploitThread, 8, MaxCapabilities);
     InitializationPhase = "environment initialization";
     Environment->initalizeEnvironment(Shared::ExploitThread);
 
