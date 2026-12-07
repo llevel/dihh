@@ -526,9 +526,6 @@ int getscriptbytecode(lua_State* L)
         return 1;
     }
 
-    if (static_cast<std::uint8_t>(bytecode[0]) > 6)
-        bytecode[0] = 6;
-
     lua_pushlstring(L, bytecode.data(), bytecode.size());
     return 1;
 }
@@ -1657,8 +1654,6 @@ int getscripthash(lua_State* L)
 
     if (hasBytecode)
     {
-        if (static_cast<std::uint8_t>(bytecode[0]) > 6)
-            bytecode[0] = 6;
         rawData = std::move(bytecode);
     }
     else
