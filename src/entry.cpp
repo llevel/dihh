@@ -37,8 +37,10 @@ void raknetwatcher()
 
 void MainThread(HMODULE hModule)
 {
+#ifdef _DEBUG
     LogFile::Init();
     LOGF("Module", "Execution diagnostics build started; pid=%lu", GetCurrentProcessId());
+#endif
     Updater::StartBackgroundCheck();
     char appdata[MAX_PATH] = {};
     if (GetEnvironmentVariableA(("APPDATA"), appdata, MAX_PATH) && appdata[0] != '\0')
@@ -72,7 +74,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 
         // creates Logs.log next to Module.dll
 
+#ifdef _DEBUG
         CrashHandler::Initialize();
+#endif
 
         std::thread(MainThread, hModule).detach();
     }

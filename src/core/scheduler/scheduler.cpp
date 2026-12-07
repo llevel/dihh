@@ -15,6 +15,7 @@
 #include "core/diagnostics/log.hpp"
 #include "core/execution/execution.hpp"
 #include "core/globals.hpp"
+#include "core/roblox/security/xorstr.hpp"
 #include "renderer/ui/ui.hpp"
 #include "utils/utils.hpp"
 
@@ -298,6 +299,7 @@ static std::atomic<uint64_t> g_LastStepTickMs{0};
 static std::atomic<DWORD> g_StepThreadId{0};
 static std::atomic<const char*> g_StepPhase{"idle"};
 static std::atomic<bool> g_InStepHook{false};
+#ifdef _DEBUG
 static std::atomic<bool> g_WatchdogStarted{false};
 
 static void DescribeAddress(uintptr_t addr, char* out, size_t outSize)
@@ -597,6 +599,9 @@ static void StartHangWatchdogOnce()
         })
         .detach();
 }
+#else
+static void StartHangWatchdogOnce() {}
+#endif
 
 static std::mutex g_ArmedTpMutex;
 static std::vector<std::string> g_ArmedTpScripts;
@@ -687,18 +692,19 @@ static void DispatchTeleportQueue()
 
     if (Shared::ExploitThread)
     {
-        lua_pushcclosure(Shared::ExploitThread, RunArmedTeleportScripts, "__orion_dispatch_tp", 0);
-        lua_setglobal(Shared::ExploitThread, "__orion_dispatch_tp");
+        std::string dispatchGlobal = XORSTR("__orion_dispatch_tp");
+        lua_pushcclosure(Shared::ExploitThread, RunArmedTeleportScripts, dispatchGlobal.c_str(), 0);
+        lua_setglobal(Shared::ExploitThread, dispatchGlobal.c_str());
     }
 
     LOGF("TaskScheduler", "Arming %zu queued teleport script(s) for post-load dispatch", pendingTeleportScripts.size());
     task_scheduler::RequestExecution(
-        "if not game:IsLoaded() then game.Loaded:Wait() end\n"
-        "local p = game:GetService('Players')\n"
-        "local t0 = os.clock()\n"
-        "while not p.LocalPlayer and (os.clock() - t0) < 10 do task.wait() end\n"
-        "task.wait(0.25)\n"
-        "if __orion_dispatch_tp then __orion_dispatch_tp() end");
+        XORSTR("if not game:IsLoaded() then game.Loaded:Wait() end\n"
+               "local p = game:GetService('Players')\n"
+               "local t0 = os.clock()\n"
+               "while not p.LocalPlayer and (os.clock() - t0) < 10 do task.wait() end\n"
+               "task.wait(0.25)\n"
+               "if __orion_dispatch_tp then __orion_dispatch_tp() end"));
 }
 
 static bool InitializeGameImpl()

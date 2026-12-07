@@ -8,7 +8,11 @@
 #include <vector>
 
 #ifndef LOG_ENABLED
+#ifdef _DEBUG
 #define LOG_ENABLED 1
+#else
+#define LOG_ENABLED 0
+#endif
 #endif
 
 struct LogEntry
@@ -73,6 +77,7 @@ struct ScopedLog
     ~ScopedLog();
 };
 
+#if LOG_ENABLED
 #define LOG() LogFile::Call(__FUNCTION__)
 #define LOG_SCOPE() ScopedLog _scoped_log_guard_##__LINE__(__FUNCTION__)
 #define LOGF(source, ...) Log_Level(LogLevel::Info, source, __VA_ARGS__)
@@ -83,3 +88,15 @@ struct ScopedLog
 #define LOG_ERROR(source, ...) Log_Level(LogLevel::Error, source, __VA_ARGS__)
 #define LOG_FATAL(source, ...) Log_Level(LogLevel::Fatal, source, __VA_ARGS__)
 #define LOG_HEX(source, label, ptr, len) Log_Hex(LogLevel::Debug, source, label, ptr, len)
+#else
+#define LOG() ((void)0)
+#define LOG_SCOPE() ((void)0)
+#define LOGF(source, ...) ((void)0)
+#define LOG_TRACE(source, ...) ((void)0)
+#define LOG_DEBUG(source, ...) ((void)0)
+#define LOG_INFO(source, ...) ((void)0)
+#define LOG_WARN(source, ...) ((void)0)
+#define LOG_ERROR(source, ...) ((void)0)
+#define LOG_FATAL(source, ...) ((void)0)
+#define LOG_HEX(source, label, ptr, len) ((void)0)
+#endif

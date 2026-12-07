@@ -3,6 +3,7 @@
 #include "core/diagnostics/log.hpp"
 #include "core/globals.hpp"
 #include "core/module_info.hpp"
+#include "core/roblox/security/xorstr.hpp"
 #include "core/scheduler/scheduler.hpp"
 
 #include <random>
@@ -33,10 +34,10 @@ void WriteTokenFile(const std::string& token)
     if (!GetEnvironmentVariableA("LOCALAPPDATA", appdata, MAX_PATH) || appdata[0] == '\0')
         return;
 
-    const std::string folder = std::string(appdata) + "\\Orion";
+    const std::string folder = std::string(appdata) + XORSTR("\\Orion");
     CreateDirectoryA(folder.c_str(), nullptr);
 
-    const std::string path = folder + "\\port.token";
+    const std::string path = folder + XORSTR("\\port.token");
     HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
     {
