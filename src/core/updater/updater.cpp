@@ -22,7 +22,7 @@
 #pragma comment(lib, "bcrypt.lib")
 
 #ifndef ORION_VERSION
-#define ORION_VERSION "1.0.9"
+#define ORION_VERSION "1.1.0"
 #endif
 
 namespace Updater

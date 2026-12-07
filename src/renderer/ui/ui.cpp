@@ -961,7 +961,7 @@ void module::core::graphics::ui::c_ui::draw()
 #ifdef ORION_VERSION
             const char* ver_label = "v" ORION_VERSION;
 #else
-            const char* ver_label = "v1.0.9";
+            const char* ver_label = "v1.1.0";
 #endif
             const float ver_x = origin.x + 20.0f * scale + brand_w;
             dl->AddText(GetFont(), ver_sz, ImVec2(ver_x, origin.y + (topbar_h - ver_sz) * 0.5f),
