@@ -132,6 +132,7 @@
     <ClCompile Include="src\core\diagnostics\log.cpp" />
     <ClCompile Include="src\core\execution\execution.cpp" />
     <ClCompile Include="src\core\scheduler\scheduler.cpp" />
+    <ClCompile Include="src\core\updater\updater.cpp" />
     <ClCompile Include="src\entry.cpp" />
     <ClCompile Include="src\renderer\graphics.cpp" />
     <ClCompile Include="src\renderer\ui\ui.cpp" />
@@ -168,6 +169,7 @@
     <ClInclude Include="src\client\env\libs\input\input.hpp" />
     <ClInclude Include="src\client\env\libs\instance\instance.hpp" />
     <ClInclude Include="src\client\env\libs\lua_state_proxy\lua_state_proxy.hpp" />
+    <ClInclude Include="src\core\updater\updater.hpp" />
     <ClInclude Include="src\client\env\libs\metatable\metatable.hpp" />
     <ClInclude Include="src\client\env\libs\misc\misc.hpp" />
     <ClInclude Include="src\client\env\libs\oth\oth.hpp" />

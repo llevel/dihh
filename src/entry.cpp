@@ -4,6 +4,7 @@
 #include "core/diagnostics/log.hpp"
 #include "core/globals.hpp"
 #include "core/scheduler/scheduler.hpp"
+#include "core/updater/updater.hpp"
 #include "handler/tp_handler.hpp"
 #include "renderer/graphics.hpp"
 #include "utils/utils.hpp"
@@ -37,6 +38,7 @@ void MainThread(HMODULE hModule)
 {
     LogFile::Init();
     LOGF("Module", "Execution diagnostics build started; pid=%lu", GetCurrentProcessId());
+    Updater::StartBackgroundCheck();
     char appdata[MAX_PATH] = {};
     if (GetEnvironmentVariableA(("APPDATA"), appdata, MAX_PATH) && appdata[0] != '\0')
         Shared::workspace_folder = std::filesystem::path(appdata) / ("Orion") / ("workspace");
