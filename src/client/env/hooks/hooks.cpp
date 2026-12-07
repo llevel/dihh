@@ -1006,6 +1006,12 @@ bool IsInstanceNamecallFunction(lua_CFunction function)
     return function == namecall_hook || function == original_namecall;
 }
 
+bool IsInstanceMetamethodFunction(lua_CFunction function)
+{
+    return function == index_hook || function == original_index || function == newindex_hook ||
+           function == original_newindex || function == namecall_hook || function == original_namecall;
+}
+
 void initialize_hooks(lua_State* L)
 {
     int original_top = lua_gettop(L);

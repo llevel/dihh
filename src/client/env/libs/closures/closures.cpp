@@ -226,7 +226,7 @@ void register_lib(lua_State* L)
     // cleared per registration so pointer reuse from a torn-down state
     // can't shadow a fresh state's closures.
     HardenedErrorFrames.clear();
-    // HardenErrorFrameLibs(L);
+    HardenErrorFrameLibs(L);
 
     // setstackhidden -> VM. Process-global pointer, same filter for
     // every state, so re-registering is idempotent. Everything that

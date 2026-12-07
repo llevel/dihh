@@ -937,7 +937,7 @@ static void set_bare_env(lua_State* L, int absIdx)
 // itself can be what the probe resolves to). None of them read globals
 // through their own env, so pinning them to an empty table costs nothing
 // and stops those frames echoing the script environment back.
-inline void HardenErrorFrameLibs(lua_State* L)
+void HardenErrorFrameLibs(lua_State* L)
 {
     static const char* const names[] = {"xpcall", "pcall", "error", "assert"};
 
@@ -1067,6 +1067,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
     // scripts cannot see hook frames without changing closure identity or C-stack depth.
     ensure_debug_info_hook(L);
     ensure_debug_traceback_hook(L);
+    ensure_fenv_globals(L);
 
     HookRecord* recordPtr = nullptr;
     {
@@ -1075,6 +1076,8 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
         SyncHookedCClosureCountLocked();
     }
     HookRecord& record = *recordPtr;
+    if (target->isC && IsInstanceMetamethodFunction(target->c.f))
+        record.PreserveFrameIdentity = true;
     if (record.TargetRef == LUA_NOREF)
     {
         push_closure(L, target);
@@ -1549,6 +1552,7 @@ int newcclosure(lua_State* L)
 
     ensure_debug_info_hook(L);
     ensure_debug_traceback_hook(L);
+    ensure_fenv_globals(L);
     HideClosure(L, closure);
 
     const char* debugname = lua_isstring(L, 2) ? lua_tostring(L, 2) : ("newcclosure");
@@ -1668,6 +1672,24 @@ static inline int frame_is_hidden_ci(lua_State* L1, CallInfo* ci)
         {
             if (above->func && ttisfunction(above->func) && clvalue(above->func) == orig)
                 return 1;
+        }
+    }
+    if (L1 && L1->base_ci)
+    {
+        for (CallInfo* below = ci - 1; below > L1->base_ci; --below)
+        {
+            if (!below->func || !ttisfunction(below->func))
+                continue;
+            auto rec = HookRecords.find(clvalue(below->func));
+            if (rec != HookRecords.end() && rec->second.PreserveFrameIdentity && rec->second.OriginalClosure)
+            {
+                Closure* orig = rec->second.OriginalClosure;
+                for (CallInfo* above = ci + 1; above <= L1->ci; ++above)
+                {
+                    if (above->func && ttisfunction(above->func) && clvalue(above->func) == orig)
+                        return 1;
+                }
+            }
         }
     }
     return 0;
@@ -2291,7 +2313,8 @@ static void resolve_fenv_target(lua_State* L, bool opt)
     const int level = opt ? luaL_optinteger(L, 1, 1) : luaL_checkinteger(L, 1);
     luaL_argcheck(L, level >= 0, 1, ("level must be non-negative"));
 
-    if (lua_getinfo(L, level, "f", &ar) == 0)
+    const int mapped = (level > 0) ? remap_debug_info_level(L, L, level) : 0;
+    if (mapped < 0 || lua_getinfo(L, mapped, "f", &ar) == 0)
         luaL_argerror(L, 1, ("invalid level"));
 
     if (lua_isnil(L, -1))
@@ -2350,6 +2373,15 @@ void ensure_fenv_globals(lua_State* L)
     // Retain Roblox's getfenv closure and its native frame semantics.
     // Native exports keep separate environments; scripts inherit the
     // shared executor globals through their own sandbox tables.
+
+    lua_getglobal(L, "getfenv");
+    if (lua_isfunction(L, -1))
+    {
+        Closure* cl = clvalue(index2addr(L, -1));
+        if (cl && cl->isC && cl->c.f != getfenv)
+            cl->c.f = getfenv;
+    }
+    lua_pop(L, 1);
 
     lua_getglobal(L, "setfenv");
     const bool oursSet = lua_isfunction(L, -1) && lua_iscfunction(L, -1) && clvalue(index2addr(L, -1))->c.f == setfenv;
