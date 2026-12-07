@@ -2331,9 +2331,28 @@ inline int getfenv(lua_State* L)
     // query names a function/frame and returns that function's actual
     // environment, including native C frames.
     if (level == 0)
+    {
         lua_pushvalue(L, LUA_GLOBALSINDEX);
+    }
+    else if (lua_iscfunction(L, -1))
+    {
+        Closure* fn = clvalue(index2addr(L, -1));
+        bool useClosureEnv = fn && (HardenedErrorFrames.contains(fn) || IsInstanceMetamethodFunction(fn->c.f));
+        if (!useClosureEnv && fn)
+        {
+            std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
+            auto it = HookRecords.find(fn);
+            useClosureEnv = (it != HookRecords.end() && it->second.PreserveFrameIdentity);
+        }
+        if (useClosureEnv)
+            lua_getfenv(L, -1);
+        else
+            lua_pushvalue(L, LUA_GLOBALSINDEX);
+    }
     else
+    {
         lua_getfenv(L, -1);
+    }
 
     lua_setsafeenv(L, -1, false);
     return 1;

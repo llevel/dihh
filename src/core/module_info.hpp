@@ -1,7 +1,7 @@
 #pragma once
 
 #ifndef ORION_VERSION
-#define ORION_VERSION "1.1.3"
+#define ORION_VERSION "1.1.4"
 #endif
 
 namespace ModuleInfo
