@@ -470,6 +470,11 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
         switch (msg)
         {
         case WM_KEYDOWN:
+            // F9 is Roblox's developer console. The panel has no binding on it,
+            // so swallow it here and the console never opens while the panel is up.
+            if (wparam == VK_F9)
+                break;
+            return true;
         case WM_SYSKEYDOWN:
         case WM_CHAR:
         case WM_DEADCHAR:
