@@ -60,6 +60,18 @@ void EnvironmentAPI::make_table_function(lua_State* L, const char* name, lua_CFu
 // Signal and other environment libraries used to be assigned through
 // getgenv(), which now returns the calling script's sandbox. Write them into
 // the executor's shared globals so every script sees the same library.
+
+// Scoped ScriptContext require bypass: enabled only while one of our own
+// scripts is inside require(), so the client-wide byte reads clear to
+// integrity scanners between calls.
+static int SetRequireBypass(lua_State* L)
+{
+    const bool Enable = lua_toboolean(L, 1) != 0;
+    const uintptr_t ScriptContext = task_scheduler::GetScriptContext(Shared::LastDataModel);
+    if (ScriptContext)
+        *reinterpret_cast<BOOLEAN*>(ScriptContext + Offsets::ExtraSpace::RequireBypass) = Enable ? TRUE : FALSE;
+    return 0;
+}
 static int SetSharedGlobal(lua_State* L)
 {
     const char* Name = luaL_checkstring(L, 1);
@@ -700,6 +712,8 @@ void EnvironmentAPI::initalizeEnvironment(lua_State* L)
     lua_setglobal(L, ("shared"));
     lua_pushcclosure(L, SetSharedGlobal, ("__orion_set_shared"), 0);
     lua_setglobal(L, ("__orion_set_shared"));
+    lua_pushcclosure(L, SetRequireBypass, ("__orion_require_bypass"), 0);
+    lua_setglobal(L, ("__orion_require_bypass"));
 
     // Signal library (Lua bootstrap)
     std::string signal = R"LUA(local Signal = {}
@@ -885,10 +899,40 @@ do
     genv.WebSocket = WebSocket
     genv.websocket = WebSocket
 
-    if type(genv.syn) == "table" then
-        genv.syn.websocket = WebSocket
-    else
-        genv.syn = { websocket = WebSocket }
+    if type(genv.syn) ~= "table" then
+        genv.syn = {}
+    end
+
+    genv.syn.websocket = WebSocket
+    if type(request) == "function" then
+        genv.syn.request = request
+        genv.syn.http_request = request
+    end
+    if type(set_thread_identity) == "function" then
+        genv.syn.set_thread_identity = set_thread_identity
+    end
+    if type(get_thread_identity) == "function" then
+        genv.syn.get_thread_identity = get_thread_identity
+    end
+    if type(queue_on_teleport) == "function" then
+        genv.syn.queue_on_teleport = queue_on_teleport
+    end
+
+    -- CoreGui is the only container game scripts cannot reach, so moving the
+    -- GUI there is what actually protects it. Resolve gethui at call time:
+    -- asking for it while the environment is still initialising would create
+    -- the hidden container before the client finishes booting.
+    genv.syn.protect_gui = function(gui)
+        if typeof(gui) == "Instance" then
+            pcall(function() gui.Parent = gethui() end)
+        end
+        return gui
+    end
+    genv.syn.unprotect_gui = function(gui)
+        if typeof(gui) == "Instance" then
+            pcall(function() gui.Parent = game:GetService("Players").LocalPlayer.PlayerGui end)
+        end
+        return gui
     end
 
     _G.WebSocket = WebSocket
