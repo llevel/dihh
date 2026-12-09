@@ -1,224 +1,179 @@
-<?xml version="1.0" encoding="utf-8"?>
-<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <ItemGroup Label="ProjectConfigurations">
-    <ProjectConfiguration Include="Debug|x64">
-      <Configuration>Debug</Configuration>
-      <Platform>x64</Platform>
-    </ProjectConfiguration>
-    <ProjectConfiguration Include="Release|x64">
-      <Configuration>Release</Configuration>
-      <Platform>x64</Platform>
-    </ProjectConfiguration>
-  </ItemGroup>
-  <PropertyGroup Label="Globals">
-    <VCProjectVersion>17.0</VCProjectVersion>
-    <Keyword>Win32Proj</Keyword>
-    <ProjectGuid>{144f4a4d-ffe7-4400-b844-485126a6ad2e}</ProjectGuid>
-    <RootNamespace>Orion</RootNamespace>
-    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
-    <ProjectName>Orion</ProjectName>
-  </PropertyGroup>
-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>DynamicLibrary</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>DynamicLibrary</ConfigurationType>
-    <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings" />
-  <ImportGroup Label="Shared" />
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="third_party\third_party.props" />
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="third_party\third_party.props" />
-  </ImportGroup>
-  <PropertyGroup Label="UserMacros">
-    <OrionVersion Condition="'$(OrionVersion)' == ''">1.2.1</OrionVersion>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Platform)'=='x64'">
-    <TargetName>Module</TargetName>
-    <TargetExt>.dll</TargetExt>
-    <OutDir>$(ProjectDir)build\bin\$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>$(ProjectDir)build\obj\$(Platform)\$(Configuration)\</IntDir>
-  </PropertyGroup>
-  <PropertyGroup Label="Vcpkg" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <VcpkgUseStatic>true</VcpkgUseStatic>
-  </PropertyGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>true</IntrinsicFunctions>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;YUBXMODULE_EXPORTS;_WINDOWS;_USRDLL;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;ORION_VERSION="$(OrionVersion)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <LanguageStandard>stdcpp20</LanguageStandard>
-      <ExceptionHandling>Async</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <BufferSecurityCheck>false</BufferSecurityCheck>
-    </ClCompile>
-    <Link>
-      <SubSystem>Windows</SubSystem>
-      <GenerateDebugInformation>false</GenerateDebugInformation>
-      <EnableUAC>false</EnableUAC>
-      <ImportLibrary>$(IntDir)$(TargetName).lib</ImportLibrary>
-      <ProgramDatabaseFile>$(IntDir)$(TargetName).pdb</ProgramDatabaseFile>
-    </Link>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;YUBXMODULE_EXPORTS;_WINDOWS;_USRDLL;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;ORION_VERSION="$(OrionVersion)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <LanguageStandard>stdcpp20</LanguageStandard>
-      <ExceptionHandling>Async</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-    </ClCompile>
-    <Link>
-      <SubSystem>Windows</SubSystem>
-      <GenerateDebugInformation>false</GenerateDebugInformation>
-      <EnableUAC>false</EnableUAC>
-    </Link>
-  </ItemDefinitionGroup>
-  <ItemGroup>
-    <ClCompile Include="src\client\env\env.cpp" />
-    <ClCompile Include="src\client\env\hooks\hooks.cpp" />
-    <ClCompile Include="src\client\env\libs\actor\actor.cpp" />
-    <ClCompile Include="src\client\env\libs\bit\bit.cpp" />
-    <ClCompile Include="src\client\env\libs\cache\cache.cpp" />
-    <ClCompile Include="src\client\env\libs\closures\closures.cpp" />
-    <ClCompile Include="src\client\env\libs\closures\helpers\hook_engine.cpp" />
-    <ClCompile Include="src\client\env\libs\crypt\crypt.cpp" />
-    <ClCompile Include="src\client\env\libs\debug\debug.cpp" />
-    <ClCompile Include="src\client\env\libs\drawing\drawing.cpp" />
-    <ClCompile Include="src\client\env\libs\drawing\helpers\immediate.cpp" />
-    <ClCompile Include="src\client\env\libs\file_dialog\file_dialog.cpp" />
-    <ClCompile Include="src\client\env\libs\filesystem\filesystem.cpp" />
-    <ClCompile Include="src\client\env\libs\http\helpers\gzip.cpp" />
-    <ClCompile Include="src\client\env\libs\http\http.cpp" />
-    <ClCompile Include="src\client\env\libs\input\input.cpp" />
-    <ClCompile Include="src\client\env\libs\instance\instance.cpp" />
-    <ClCompile Include="src\client\env\libs\lua_state_proxy\lua_state_proxy.cpp" />
-    <ClCompile Include="src\client\env\libs\metatable\metatable.cpp" />
-    <ClCompile Include="src\client\env\libs\misc\misc.cpp" />
-    <ClCompile Include="src\client\env\libs\oth\oth.cpp" />
-    <ClCompile Include="src\client\env\libs\raknet\raknet.cpp" />
-    <ClCompile Include="src\client\env\libs\rconsole\rconsole.cpp" />
-    <ClCompile Include="src\client\env\libs\reflection\reflection.cpp" />
-    <ClCompile Include="src\client\env\libs\regex\regex.cpp" />
-    <ClCompile Include="src\client\env\libs\script\helpers\core_anchors.cpp" />
-    <ClCompile Include="src\client\env\libs\script\script.cpp" />
-    <ClCompile Include="src\client\env\libs\signals\signals.cpp" />
-    <ClCompile Include="src\client\env\libs\websocket\websocket.cpp" />
-    <ClCompile Include="src\client\env\yielding\yielding.cpp" />
-    <ClCompile Include="src\core\communication\communication.cpp" />
-    <ClCompile Include="src\core\diagnostics\crash_handler.cpp" />
-    <ClCompile Include="src\core\diagnostics\log.cpp" />
-    <ClCompile Include="src\core\execution\execution.cpp" />
-    <ClCompile Include="src\core\scheduler\scheduler.cpp" />
-    <ClCompile Include="src\core\updater\updater.cpp" />
-    <ClCompile Include="src\entry.cpp" />
-    <ClCompile Include="src\renderer\graphics.cpp" />
-    <ClCompile Include="src\renderer\ui\ui.cpp" />
-    <ClCompile Include="third_party\cpr\src\*.cpp" />
-    <ClCompile Include="third_party\imgui\addons\TextEditor.cpp" />
-    <ClCompile Include="third_party\imgui\backends\imgui_impl_dx11.cpp" />
-    <ClCompile Include="third_party\imgui\backends\imgui_impl_win32.cpp" />
-    <ClCompile Include="third_party\imgui\imgui.cpp" />
-    <ClCompile Include="third_party\imgui\imgui_draw.cpp" />
-    <ClCompile Include="third_party\imgui\imgui_tables.cpp" />
-    <ClCompile Include="third_party\imgui\imgui_widgets.cpp" />
-    <ClCompile Include="third_party\luau\Ast\src\*.cpp" />
-    <ClCompile Include="third_party\luau\Bytecode\src\*.cpp" />
-    <ClCompile Include="third_party\luau\Common\src\*.cpp" />
-    <ClCompile Include="third_party\luau\Compiler\src\*.cpp" />
-    <ClCompile Include="third_party\luau\VM\src\*.cpp" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="src\client\env\env.hpp" />
-    <ClInclude Include="src\client\env\hooks\hooks.hpp" />
-    <ClInclude Include="src\client\env\libs\actor\actor.hpp" />
-    <ClInclude Include="src\client\env\libs\bit\bit.hpp" />
-    <ClInclude Include="src\client\env\libs\cache\cache.hpp" />
-    <ClInclude Include="src\client\env\libs\closures\closures.hpp" />
-    <ClInclude Include="src\client\env\libs\crypt\crypt.hpp" />
-    <ClInclude Include="src\client\env\libs\crypt\helpers\sha3.hpp" />
-    <ClInclude Include="src\client\env\libs\debug\debug.hpp" />
-    <ClInclude Include="src\client\env\libs\drawing\drawing.hpp" />
-    <ClInclude Include="src\client\env\libs\drawing\helpers\immediate.hpp" />
-    <ClInclude Include="src\client\env\libs\file_dialog\file_dialog.hpp" />
-    <ClInclude Include="src\client\env\libs\filesystem\filesystem.hpp" />
-    <ClInclude Include="src\client\env\libs\http\helpers\gzip.hpp" />
-    <ClInclude Include="src\client\env\libs\http\http.hpp" />
-    <ClInclude Include="src\client\env\libs\input\input.hpp" />
-    <ClInclude Include="src\client\env\libs\instance\instance.hpp" />
-    <ClInclude Include="src\client\env\libs\lua_state_proxy\lua_state_proxy.hpp" />
-    <ClInclude Include="src\core\module_info.hpp" />
-    <ClInclude Include="src\core\updater\updater.hpp" />
-    <ClInclude Include="src\client\env\libs\metatable\metatable.hpp" />
-    <ClInclude Include="src\client\env\libs\misc\misc.hpp" />
-    <ClInclude Include="src\client\env\libs\oth\oth.hpp" />
-    <ClInclude Include="src\client\env\libs\raknet\raknet.hpp" />
-    <ClInclude Include="src\client\env\libs\rconsole\rconsole.hpp" />
-    <ClInclude Include="src\client\env\libs\reflection\reflection.hpp" />
-    <ClInclude Include="src\client\env\libs\regex\regex.hpp" />
-    <ClInclude Include="src\client\env\libs\script\helpers\core_anchors.hpp" />
-    <ClInclude Include="src\client\env\libs\script\script.hpp" />
-    <ClInclude Include="src\client\env\libs\signals\signals.hpp" />
-    <ClInclude Include="src\client\env\libs\websocket\websocket.hpp" />
-    <ClInclude Include="src\client\env\yielding\yielding.hpp" />
-    <ClInclude Include="src\core\communication\communication.hpp" />
-    <ClInclude Include="src\core\diagnostics\crash_handler.hpp" />
-    <ClInclude Include="src\core\diagnostics\log.hpp" />
-    <ClInclude Include="src\core\execution\execution.hpp" />
-    <ClInclude Include="src\core\globals.hpp" />
-    <ClInclude Include="src\core\roblox\offsets\client.hpp" />
-    <ClInclude Include="src\core\roblox\offsets\fflags.hpp" />
-    <ClInclude Include="src\core\roblox\offsets\update.hpp" />
-    <ClInclude Include="src\core\roblox\security\xorstr.hpp" />
-    <ClInclude Include="src\core\scheduler\scheduler.hpp" />
-    <ClInclude Include="src\handler\tp_handler.hpp" />
-    <ClInclude Include="src\renderer\anti_afk.hpp" />
-    <ClInclude Include="src\renderer\graphics.hpp" />
-    <ClInclude Include="src\renderer\render_chain.hpp" />
-    <ClInclude Include="src\renderer\ui\icons_atlas.hpp" />
-    <ClInclude Include="src\renderer\ui\ui.hpp" />
-    <ClInclude Include="src\utils\utils.hpp" />
-    <ClInclude Include="third_party\cpp-httplib\httplib.h" />
-    <ClInclude Include="third_party\imgui\addons\TextEditor.h" />
-    <ClInclude Include="third_party\imgui\imgui.h" />
-    <ClInclude Include="third_party\imgui\imgui_internal.h" />
-    <ClInclude Include="third_party\nlohmann\json.hpp" />
-    <ClInclude Include="third_party\zstd\include\zstd\xxhash.h" />
-    <ClInclude Include="third_party\zstd\include\zstd\zstd.h" />
-    <ClInclude Include="third_party\luau\**\*.h" />
-    <ClInclude Include="third_party\cpr\include\cpr\*.h" />
-    <ClInclude Include="third_party\curl\include\curl\*.h" />
-    <ClInclude Include="third_party\mbedtls\include\mbedtls\*.h" />
-  </ItemGroup>
-  <ItemGroup>
-    <Library Include="third_party\cpr\lib\cpr.lib" />
-    <Library Include="third_party\curl\lib\libcurl_release.lib" />
-  </ItemGroup>
-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <Target Name="DeployLocalDecompiler" AfterTargets="Build" Condition="'$(Platform)'=='x64'">
-    <Copy SourceFiles="$(ProjectDir)third_party\tovek\decompiler.exe" DestinationFiles="$(OutDir)decompiler.exe" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(ProjectDir)third_party\tovek\LICENSE.txt" DestinationFiles="$(OutDir)Tovek-LICENSE.txt" SkipUnchangedFiles="true" />
-  </Target>
-</Project>
+name: Build & Release Module.dll
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+    paths-ignore:
+      - "**.md"
+      - ".clang-format"
+      - "LICENSE"
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional semver override (e.g. 1.1.0). Leave empty to auto-increment from latest git tag."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check version file changed
+        id: check_version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -or "$env:GITHUB_REF_TYPE" -eq "tag") {
+            "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "Manual dispatch or tag push detected. Release enabled."
+            exit 0
+          }
+
+          $before = "${{ github.event.before }}"
+          if ($before -match '^0+$' -or -not $before) {
+            $changed = git diff-tree --no-commit-id --name-only -r HEAD
+          } else {
+            $changed = git diff --name-only $before HEAD
+          }
+
+          Write-Host "Changed files:"
+          $changed | ForEach-Object { Write-Host " - $_" }
+
+          $headerChanged = $changed | Where-Object { $_ -imatch '(^|/)module_info\.hpp$' }
+
+          if ($headerChanged) {
+            Write-Host "module_info.hpp changed. Release enabled."
+            "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            Write-Host "module_info.hpp not updated. Skipping release."
+            "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Resolve dynamic version
+        id: version
+        shell: pwsh
+        run: |
+          $override = "${{ github.event.inputs.version }}".Trim().TrimStart('v')
+          if ($override) {
+            $ver = $override
+          }
+          elseif ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+.*)$') {
+            $ver = $Matches[1]
+          }
+          else {
+            $proj = Get-Content "Orion.vcxproj" -Raw
+            if ($proj -match '<OrionVersion[^>]*>([^<]+)</OrionVersion>') {
+              $ver = $Matches[1].Trim()
+            }
+            else {
+              $lastTag = git tag --list "v[0-9]*.[0-9]*.[0-9]*" --sort=-v:refname | Select-Object -First 1
+              if (-not $lastTag) {
+                $ver = "1.0.0"
+              }
+              else {
+                $ver = $lastTag.TrimStart('v')
+              }
+            }
+          }
+
+          $tag = "v$ver"
+          Write-Host "Resolved version: $ver (tag: $tag)"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Module.dll (Release|x64)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          msbuild "Orion.sln" `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:PlatformToolset=v143 `
+            /p:OrionVersion="$ver" `
+            /m /nologo /v:minimal
+
+      - name: Package release assets
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          $outDir = "build/bin/x64/Release"
+          $stageDir = "dist/Orion-v$ver-x64"
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+          Copy-Item "$outDir/Module.dll" "$stageDir/Module.dll"
+          if (Test-Path "$outDir/decompiler.exe") {
+            Copy-Item "$outDir/decompiler.exe" "$stageDir/decompiler.exe"
+          }
+          if (Test-Path "$outDir/Tovek-LICENSE.txt") {
+            Copy-Item "$outDir/Tovek-LICENSE.txt" "$stageDir/Tovek-LICENSE.txt"
+          }
+
+          $hashes = @()
+          $dllHash = (Get-FileHash "$stageDir/Module.dll" -Algorithm SHA256).Hash.ToLower()
+          $hashes += "$dllHash  Module.dll"
+          if (Test-Path "$stageDir/decompiler.exe") {
+            $decHash = (Get-FileHash "$stageDir/decompiler.exe" -Algorithm SHA256).Hash.ToLower()
+            $hashes += "$decHash  decompiler.exe"
+          }
+          $hashes | Out-File -FilePath "$stageDir/SHA256SUMS.txt" -Encoding ascii
+
+          Compress-Archive -Path "$stageDir/*" -DestinationPath "dist/Orion-v$ver-x64.zip" -Force
+          Copy-Item "$stageDir/Module.dll" "dist/Module.dll"
+          if (Test-Path "$stageDir/decompiler.exe") {
+            Copy-Item "$stageDir/decompiler.exe" "dist/decompiler.exe"
+          }
+          if (Test-Path "$stageDir/Tovek-LICENSE.txt") {
+            Copy-Item "$stageDir/Tovek-LICENSE.txt" "dist/Tovek-LICENSE.txt"
+          }
+          Copy-Item "$stageDir/SHA256SUMS.txt" "dist/SHA256SUMS.txt"
+
+          Get-ChildItem dist | Format-Table Name, Length -AutoSize
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Orion-v${{ steps.version.outputs.version }}-x64
+          path: |
+            dist/Module.dll
+            dist/decompiler.exe
+            dist/Tovek-LICENSE.txt
+            dist/Orion-v${{ steps.version.outputs.version }}-x64.zip
+            dist/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request' && steps.check_version.outputs.should_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Orion ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            dist/Module.dll
+            dist/decompiler.exe
+            dist/Tovek-LICENSE.txt
+            dist/Orion-v${{ steps.version.outputs.version }}-x64.zip
+            dist/SHA256SUMS.txt
