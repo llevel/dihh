@@ -38,7 +38,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Check version files changed
+      - name: Check version file changed
         id: check_version
         shell: pwsh
         run: |
@@ -49,7 +49,6 @@ jobs:
           }
 
           $before = "${{ github.event.before }}"
-          # Fallback jika initial commit (semua nol)
           if ($before -match '^0+$' -or -not $before) {
             $changed = git diff-tree --no-commit-id --name-only -r HEAD
           } else {
@@ -59,14 +58,13 @@ jobs:
           Write-Host "Changed files:"
           $changed | ForEach-Object { Write-Host " - $_" }
 
-          $vcxprojChanged = $changed | Where-Object { $_ -imatch '(^|/)Orion\.vcxproj$' }
-          $headerChanged  = $changed | Where-Object { $_ -imatch '(^|/)module_info\.hpp$' }
+          $headerChanged = $changed | Where-Object { $_ -imatch '(^|/)module_info\.hpp$' }
 
-          if ($vcxprojChanged -and $headerChanged) {
-            Write-Host "Both Orion.vcxproj and module_info.hpp changed. Release enabled."
+          if ($headerChanged) {
+            Write-Host "module_info.hpp changed. Release enabled."
             "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           } else {
-            Write-Host "Version files not both updated. Skipping release."
+            Write-Host "module_info.hpp not updated. Skipping release."
             "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           }
 
