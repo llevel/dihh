@@ -1058,11 +1058,6 @@ static lua_State* FindScriptThread(lua_State* L, std::uintptr_t script)
     if (!L || !L->global || !script)
         return nullptr;
 
-    // Prefer a thread whose env names the script, but fall back to the first
-    // raw pointer match: a script may clear its own `script` global (the sUNC
-    // getsenv case) and that must still resolve to its running thread.
-    lua_State* fallback = nullptr;
-
     for (lua_Page* cur = L->global->allgcopages; cur;)
     {
         lua_Page* next = luaM_getnextpage(cur);
@@ -1091,17 +1086,16 @@ static lua_State* FindScriptThread(lua_State* L, std::uintptr_t script)
             if (thread->global->mainthread != L->global->mainthread)
                 continue;
 
-            if (ThreadEnvironmentNamesScript(L, thread, script))
-                return thread;
+            if (!ThreadEnvironmentNamesScript(L, thread, script))
+                continue;
 
-            if (!fallback)
-                fallback = thread;
+            return thread;
         }
 
         cur = next;
     }
 
-    return fallback;
+    return nullptr;
 }
 
 int getsenv(lua_State* L)
@@ -1297,7 +1291,10 @@ int getscriptclosure(lua_State* L)
         return 1;
     }
 
-    const uint64_t magic = *reinterpret_cast<const uint64_t*>(REBASE(0x6800880));
+    // 0.750's LuaVMLoad still expects the 8-byte plain marker followed by the
+    // raw decoded Luau bytecode. The compare target moved to 0x6A8E320 in
+    // .rdata, but the marker value itself is unchanged from 0.749.
+    const uint64_t magic = *reinterpret_cast<const uint64_t*>(REBASE(0x6A8E320));
     std::string payload;
     payload.resize(sizeof(magic) + decoded.size());
     std::memcpy(payload.data(), &magic, sizeof(magic));
