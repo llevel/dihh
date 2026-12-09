@@ -1058,6 +1058,11 @@ static lua_State* FindScriptThread(lua_State* L, std::uintptr_t script)
     if (!L || !L->global || !script)
         return nullptr;
 
+    // Prefer a thread whose env names the script, but fall back to the first
+    // raw pointer match: a script may clear its own `script` global (the sUNC
+    // getsenv case) and that must still resolve to its running thread.
+    lua_State* fallback = nullptr;
+
     for (lua_Page* cur = L->global->allgcopages; cur;)
     {
         lua_Page* next = luaM_getnextpage(cur);
@@ -1086,16 +1091,17 @@ static lua_State* FindScriptThread(lua_State* L, std::uintptr_t script)
             if (thread->global->mainthread != L->global->mainthread)
                 continue;
 
-            if (!ThreadEnvironmentNamesScript(L, thread, script))
-                continue;
+            if (ThreadEnvironmentNamesScript(L, thread, script))
+                return thread;
 
-            return thread;
+            if (!fallback)
+                fallback = thread;
         }
 
         cur = next;
     }
 
-    return nullptr;
+    return fallback;
 }
 
 int getsenv(lua_State* L)

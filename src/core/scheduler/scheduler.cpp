@@ -213,6 +213,56 @@ inline lua_State* GetLuaStateForInstance(uintptr_t sc)
     }
 }
 
+// Scoped ScriptContext require bypass. The client-wide byte that lets a
+// sandboxed thread require a game module is flipped on only while one of our
+// own threads (identity 8) is inside require(), then restored to whatever it
+// was. Between calls the byte reads clear, so memory-sampling integrity checks
+// never see a lifted flag. The wrapper is a C function-pointer swap on the
+// shared `require` closure, so it survives yielding/deferred callbacks that a
+// per-thread Lua wrapper never saw, and it stays a C closure to reflection.
+static lua_CFunction g_OriginalRequireFunction = nullptr;
+static uintptr_t g_RequireScriptContext = 0;
+
+static int ScopedRequireDispatch(lua_State* L)
+{
+    const bool FromExecutor = L && L->userdata && L->userdata->Identity >= 8;
+    BOOLEAN* Bypass = nullptr;
+    BOOLEAN Previous = FALSE;
+    if (FromExecutor && g_RequireScriptContext && CheckMemory(g_RequireScriptContext))
+    {
+        Bypass = reinterpret_cast<BOOLEAN*>(g_RequireScriptContext + Offsets::ExtraSpace::RequireBypass);
+        Previous = *Bypass;
+        *Bypass = TRUE;
+    }
+
+    const int Results = g_OriginalRequireFunction ? g_OriginalRequireFunction(L) : 0;
+
+    if (Bypass)
+        *Bypass = Previous;
+    return Results;
+}
+
+static void InstallScopedRequire(lua_State* L)
+{
+    if (!L || !L->gt)
+        return;
+
+    g_RequireScriptContext = task_scheduler::GetScriptContext(Shared::LastDataModel);
+
+    const int Top = lua_gettop(L);
+    lua_getglobal(L, "require");
+    if (lua_isfunction(L, -1))
+    {
+        Closure* Require = clvalue(luaA_toobject(L, -1));
+        if (Require && Require->isC && Require->c.f != ScopedRequireDispatch)
+        {
+            g_OriginalRequireFunction = Require->c.f;
+            Require->c.f = ScopedRequireDispatch;
+        }
+    }
+    lua_settop(L, Top);
+}
+
 lua_State* task_scheduler::GetLuaState(uintptr_t ScriptContext, uintptr_t Identity, uintptr_t Script)
 {
     return Roblox::GetLuaStateForInstance(ScriptContext, &Identity, &Script);
@@ -755,6 +805,9 @@ static bool InitializeGameImpl()
     task_scheduler::SetThreadCapabilities(Shared::ExploitThread, 8, MaxCapabilities);
     InitializationPhase = "environment initialization";
     Environment->initalizeEnvironment(Shared::ExploitThread);
+
+    InitializationPhase = "scoped require hook";
+    InstallScopedRequire(Shared::ExploitThread);
 
     Shared::IsInitializedOnGame = true;
     g_InitExceptionCount = 0;
