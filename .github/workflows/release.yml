@@ -38,6 +38,38 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Check version files changed
+        id: check_version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -or "$env:GITHUB_REF_TYPE" -eq "tag") {
+            "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "Manual dispatch or tag push detected. Release enabled."
+            exit 0
+          }
+
+          $before = "${{ github.event.before }}"
+          # Fallback jika initial commit (semua nol)
+          if ($before -match '^0+$' -or -not $before) {
+            $changed = git diff-tree --no-commit-id --name-only -r HEAD
+          } else {
+            $changed = git diff --name-only $before HEAD
+          }
+
+          Write-Host "Changed files:"
+          $changed | ForEach-Object { Write-Host " - $_" }
+
+          $vcxprojChanged = $changed | Where-Object { $_ -imatch '(^|/)Orion\.vcxproj$' }
+          $headerChanged  = $changed | Where-Object { $_ -imatch '(^|/)module_info\.hpp$' }
+
+          if ($vcxprojChanged -and $headerChanged) {
+            Write-Host "Both Orion.vcxproj and module_info.hpp changed. Release enabled."
+            "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            Write-Host "Version files not both updated. Skipping release."
+            "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
       - name: Resolve dynamic version
         id: version
         shell: pwsh
@@ -134,7 +166,7 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.check_version.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
