@@ -1,6 +1,6 @@
 ![banner](@ezanism.gif)
 
-version-a6be0dc9d0dd480e (0.749.0.7491426)
+updated to 0.750 (version-70bb79661b974de9) (thanks to angek0870)
 
 soon to add : luarmor support(experimental), luraph obfuscator support, etc
 
