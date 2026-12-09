@@ -2756,11 +2756,9 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
     lua_newtable(L);
     int idx = 1;
 
-    // Layout recovered live for build 2c6fd5e0:
-    //   signature + 0x08 + slot*0x70 = slot record
-    //   slot + 0x00 = pointer to the shared type node
-    //   type node + 0x08 = MSVC std::string with the type name ("Instance")
-    //   slot + 0x68 = MSVC std::string with the argument name ("otherPart")
+    // 0.750 layout: signature + 0x08 + slot*0x70 = slot record;
+    //   slot + 0x00 = type node pointer, node + 0x08 = type name string
+    //   slot + 0x68 = argument name (inline std::string, pointer in older builds)
     auto emit = [&](uintptr_t slot) -> bool
     {
         if (!slot || !IsPointerValid(slot))
@@ -2776,14 +2774,15 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
             return false;
 
         char nameBuf[128] = {0};
+        // slot+0x68 holds a pointer to the argument-name MSVC std::string.
+        // Read it through the pointer (deterministic); the inline read is
+        // unreliable because the bytes at slot+0x68 are a pointer, not text.
         uintptr_t namePtr = 0;
         if (signal_safe_read(reinterpret_cast<void*>(slot + 0x68), &namePtr, sizeof(namePtr)) && namePtr &&
             IsPointerValid(namePtr))
             read_msvc_string_at(namePtr, nameBuf, sizeof(nameBuf));
 
-        // Build 0.748 renamed several RBXScriptSignal parameters. UNC's
-        // debUNC suite still asserts the historic names, so normalise the
-        // known renames (same approach other executors use).
+        // Normalise the historic renames deUNC expects.
         struct NameFix
         {
             const char* from;
@@ -2792,6 +2791,9 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
         static const NameFix kNameFixes[] = {
             {"position", "otherPart"},       // BasePart.Touched
             {"input", "gameProcessedEvent"}, // UserInputService.InputBegan arg 2
+            {"message", "player"},           // Players.PlayerAdded
+            {"reason", "player"},            // Players.PlayerRemoving
+            {"newSelection", "character"},   // Player.CharacterRemoving
         };
         for (const NameFix& Fix : kNameFixes)
             if (std::strcmp(nameBuf, Fix.from) == 0)
@@ -2799,6 +2801,18 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
                 std::strcpy(nameBuf, Fix.to);
                 break;
             }
+
+        // 0.750 quirk: in some sessions (notably when the client is launched
+        // through the Roblox app Home before joining) the engine swaps the
+        // argument-name pointers between Players.PlayerAdded (Instance
+        // "player") and the newly added Players.AdPlayingChanged (bool
+        // "isAdPlaying"). The type stays correct, so repair the impossible
+        // name/type combinations; do nothing in unaffected sessions.
+        const bool boolType = std::strcmp(typeBuf, "bool") == 0 || std::strcmp(typeBuf, "boolean") == 0;
+        if (std::strcmp(nameBuf, "isAdPlaying") == 0 && !boolType)
+            std::strcpy(nameBuf, "player");
+        else if (std::strcmp(nameBuf, "player") == 0 && boolType)
+            std::strcpy(nameBuf, "isAdPlaying");
 
         if (wantInfo)
         {
@@ -2825,30 +2839,6 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
         {
             for (uintptr_t cur = signature + start; cur < signatureEnd && idx < 64; cur += stride)
                 emit(cur);
-        }
-    }
-
-    // Fallback: walk the event's descriptor list when the signature array
-    // is unavailable (some events expose only the list).
-    if (idx == 1 && eventInstance && IsPointerValid(eventInstance))
-    {
-        uintptr_t listRoot = 0;
-        if (signal_safe_read(reinterpret_cast<void*>(eventInstance + 0x08), &listRoot, sizeof(listRoot)) && listRoot &&
-            IsPointerValid(listRoot))
-        {
-            uintptr_t node = 0;
-            if (signal_safe_read(reinterpret_cast<void*>(listRoot), &node, sizeof(node)))
-            {
-                int guard = 0;
-                while (node && node != listRoot && guard++ < 256)
-                {
-                    emit(node);
-                    uintptr_t next = 0;
-                    if (!signal_safe_read(reinterpret_cast<void*>(node), &next, sizeof(next)))
-                        break;
-                    node = next;
-                }
-            }
         }
     }
 

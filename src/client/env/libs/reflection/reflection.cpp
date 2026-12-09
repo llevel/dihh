@@ -237,7 +237,7 @@ uintptr_t get_instance_prop_by_name(lua_State* L, uintptr_t instance, const char
 
 static void collect_class_properties(std::uintptr_t classDescriptor, std::vector<uintptr_t>& props)
 {
-    constexpr std::uintptr_t PropertyTableOffset = ClientOffsets::RobloxProperty::PropertyMapOffset + 0x10;
+    constexpr std::uintptr_t PropertyTableOffset = ClientOffsets::RobloxProperty::PropertyMapOffset + 0x20;
     constexpr std::uintptr_t BucketMaskOffset = ClientOffsets::MemberMap::Mask;
     constexpr std::uintptr_t PropertyEntrySize = 0x10;
 
@@ -403,8 +403,10 @@ bool resolve_property(lua_State* L, std::uintptr_t& out_instance, std::uintptr_t
 {
     constexpr std::uintptr_t ClassDescriptorOffset = 0x18;
     constexpr std::uintptr_t PropertyMapOffset = ClientOffsets::RobloxProperty::PropertyMapOffset;
-    constexpr std::uintptr_t BucketIndicesOffset = PropertyMapOffset + 0x8;
-    constexpr std::uintptr_t PropertyTableOffset = PropertyMapOffset + 0x10;
+    // 0.750 property map layout (verified in GetProperty at 0x1D8CEB0):
+    //   +0x08 mask, +0x0C bucket shift, +0x18 bucket indices, +0x20 property table
+    constexpr std::uintptr_t BucketIndicesOffset = PropertyMapOffset + 0x18;
+    constexpr std::uintptr_t PropertyTableOffset = PropertyMapOffset + 0x20;
     constexpr std::uintptr_t BucketMaskOffset = ClientOffsets::MemberMap::Mask;
     constexpr std::uintptr_t PropertyEntrySize = 0x10;
 
@@ -433,34 +435,50 @@ bool resolve_property(lua_State* L, std::uintptr_t& out_instance, std::uintptr_t
             std::uintptr_t nameKey = Roblox::InternName(propertyName);
             if (nameKey)
             {
-                LookupResult lookup{};
-                Roblox::FindBucket(classDescriptor + PropertyMapOffset, &lookup, &nameKey, 0);
-                if (!lookup.missing)
+                // Guard the client's hash probe: on a garbage/corrupt property
+                // map the open-addressing probe can spin forever (observed as a
+                // hard freeze). Only call it when the map looks sane.
+                uint32_t mapMask = 0, mapShift = 0;
+                uintptr_t mapIndices = 0, mapTable = 0;
+                const bool mapSane =
+                    read_value(classDescriptor + BucketMaskOffset, mapMask) && mapMask != 0xFFFFFFFFu &&
+                    mapMask < 0x4000 && read_value(classDescriptor + PropertyMapOffset + 0xC, mapShift) &&
+                    mapShift <= 16 && read_value(classDescriptor + BucketIndicesOffset, mapIndices) && mapIndices &&
+                    can_read(mapIndices, sizeof(uint32_t)) &&
+                    read_value(classDescriptor + PropertyTableOffset, mapTable) && mapTable &&
+                    can_read(mapTable, PropertyEntrySize);
+
+                if (mapSane)
                 {
-                    std::uintptr_t bucketIndices = 0;
-                    std::uintptr_t propertyTable = 0;
-                    std::uint32_t bucketMask = 0;
-
-                    if (read_value(classDescriptor + BucketIndicesOffset, bucketIndices) && bucketIndices &&
-                        read_value(classDescriptor + PropertyTableOffset, propertyTable) && propertyTable &&
-                        read_value(classDescriptor + BucketMaskOffset, bucketMask))
+                    LookupResult lookup{};
+                    Roblox::FindBucket(classDescriptor + PropertyMapOffset, &lookup, &nameKey, 0);
+                    if (!lookup.missing)
                     {
-                        std::uint32_t mappedIndex = 0;
-                        if (read_value(bucketIndices +
-                                           static_cast<std::uintptr_t>(lookup.index) * sizeof(std::uint32_t),
-                                       mappedIndex))
-                        {
-                            const std::uint32_t propertyIndex = bucketMask & mappedIndex;
-                            const std::uintptr_t entry =
-                                propertyTable + static_cast<std::uintptr_t>(propertyIndex) * PropertyEntrySize;
+                        std::uintptr_t bucketIndices = 0;
+                        std::uintptr_t propertyTable = 0;
+                        std::uint32_t bucketMask = 0;
 
-                            std::uintptr_t propertyDescriptor = 0;
-                            if (read_value(entry, propertyDescriptor) && propertyDescriptor &&
-                                can_read(propertyDescriptor + Offsets::Instance::PropertyDescriptorBitFlags,
-                                         sizeof(uint32_t)))
+                        if (read_value(classDescriptor + BucketIndicesOffset, bucketIndices) && bucketIndices &&
+                            read_value(classDescriptor + PropertyTableOffset, propertyTable) && propertyTable &&
+                            read_value(classDescriptor + BucketMaskOffset, bucketMask))
+                        {
+                            std::uint32_t mappedIndex = 0;
+                            if (read_value(bucketIndices +
+                                               static_cast<std::uintptr_t>(lookup.index) * sizeof(std::uint32_t),
+                                           mappedIndex))
                             {
-                                out_prop = propertyDescriptor;
-                                return true;
+                                const std::uint32_t propertyIndex = bucketMask & mappedIndex;
+                                const std::uintptr_t entry =
+                                    propertyTable + static_cast<std::uintptr_t>(propertyIndex) * PropertyEntrySize;
+
+                                std::uintptr_t propertyDescriptor = 0;
+                                if (read_value(entry, propertyDescriptor) && propertyDescriptor &&
+                                    can_read(propertyDescriptor + Offsets::Instance::PropertyDescriptorBitFlags,
+                                             sizeof(uint32_t)))
+                                {
+                                    out_prop = propertyDescriptor;
+                                    return true;
+                                }
                             }
                         }
                     }
@@ -1405,24 +1423,20 @@ int getcallbackvalue(lua_State* L)
     uintptr_t Holder =
         static_cast<std::uintptr_t>(static_cast<std::intptr_t>(Instance) + static_cast<std::intptr_t>(RelativeOffset));
 
-    uintptr_t CurrentGlobal = 0;
-
     uintptr_t Owner = 0;
     uintptr_t Callback = 0;
     uintptr_t CallbackContext = 0;
     uintptr_t LiveThreadRef = 0;
-    uintptr_t CallbackThread = 0;
-    uintptr_t CallbackGlobal = 0;
     uint32_t FunctionRef = 0;
 
+    // Read the function ref directly. The owning thread may already have
+    // finished (a callback set by a short-lived game script), but the registry
+    // reference stays valid for the VM, so requiring a live thread/global
+    // match would wrongly return nil for those callbacks.
     if (!read_value(Holder + Offsets::Properties::CallbackOwnerOffset, Owner) || !Owner ||
         !read_value(Owner + ClientOffsets::CallbackChain::CaptureObject, Callback) || !Callback ||
         !read_value(Callback + ClientOffsets::CallbackChain::CaptureContext, CallbackContext) || !CallbackContext ||
         !read_value(CallbackContext + ClientOffsets::CallbackChain::ContextLiveRef, LiveThreadRef) || !LiveThreadRef ||
-        !read_value(LiveThreadRef + Offsets::Properties::CallbackThreadOffset, CallbackThread) || !CallbackThread ||
-        !read_value(CallbackThread + Offsets::Properties::LuaStateGlobalOffset, CallbackGlobal) ||
-        !read_value(reinterpret_cast<uintptr_t>(L) + Offsets::Properties::LuaStateGlobalOffset, CurrentGlobal) ||
-        CallbackGlobal != CurrentGlobal ||
         !read_value(LiveThreadRef + Offsets::Properties::FunctionRefIdOffset, FunctionRef) || FunctionRef == 0 ||
         FunctionRef > 0x1000000)
     {
