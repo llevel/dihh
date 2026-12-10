@@ -2,9 +2,7 @@
 
 updated to 0.750 (version-70bb79661b974de9) (thanks to angek0870)
 
-soon to add : luarmor support(experimental), luraph obfuscator support, etc
-
-credit : https://github.com/nildadevalt/module
+credit : nil(nildadev), 27km(32mms), vinyx(rqxcq), angek(angek0870), skidding hq server and etc
 
 ## Requirements
 
