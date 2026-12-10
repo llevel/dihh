@@ -49,6 +49,56 @@ void ReportSchedulerError(const char* Message)
     LastSchedulerError = Message;
     LOGF("TaskScheduler", "%s", Message);
 }
+
+static std::atomic<int> g_skippedExecuteFaults{0};
+static std::atomic<bool> g_crashShieldInstalled{false};
+
+static bool IsExecutableAddress(uintptr_t Address)
+{
+    MEMORY_BASIC_INFORMATION Mbi{};
+    if (!VirtualQuery(reinterpret_cast<void*>(Address), &Mbi, sizeof(Mbi)) || Mbi.State != MEM_COMMIT)
+        return false;
+    const DWORD Protect = Mbi.Protect;
+    return (Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+}
+
+// Heavy hooking (e.g. spy tooling) can make the client's Luau JIT call a
+// native target that has since been freed, which faults as an execute access
+// violation. Instead of taking the whole game down, emulate a return from that
+// stray call so execution continues at the caller.
+static LONG CALLBACK SkipExecuteFault(PEXCEPTION_POINTERS Info)
+{
+    auto* Rec = Info ? Info->ExceptionRecord : nullptr;
+    auto* Ctx = Info ? Info->ContextRecord : nullptr;
+    if (!Rec || !Ctx || Rec->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (Rec->NumberParameters < 2 || Rec->ExceptionInformation[0] != 8) // 8 == execute fault
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (g_skippedExecuteFaults.load(std::memory_order_relaxed) > 512)
+        return EXCEPTION_CONTINUE_SEARCH;
+
+    const uintptr_t Target = static_cast<uintptr_t>(Rec->ExceptionInformation[1]);
+    if (Ctx->Rip != Target)
+        return EXCEPTION_CONTINUE_SEARCH;
+
+    uintptr_t ReturnAddress = 0;
+    __try
+    {
+        ReturnAddress = *reinterpret_cast<uintptr_t*>(Ctx->Rsp);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (!IsExecutableAddress(ReturnAddress))
+        return EXCEPTION_CONTINUE_SEARCH;
+
+    g_skippedExecuteFaults.fetch_add(1, std::memory_order_relaxed);
+    Ctx->Rip = ReturnAddress;
+    Ctx->Rsp += sizeof(uintptr_t);
+    Ctx->Rax = 0;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
 } // namespace
 
 void task_scheduler::SetProtoCapabilities(Proto* Root, uintptr_t* Capabilities)
@@ -760,6 +810,9 @@ static bool InitializeGameImpl()
 {
     if (Shared::IsInitializedOnGame)
         return true;
+
+    if (!g_crashShieldInstalled.exchange(true))
+        AddVectoredExceptionHandler(1, SkipExecuteFault);
 
     InitializationPhase = "ScriptContext lookup";
     uintptr_t ScriptContext = task_scheduler::GetScriptContext(Shared::LastDataModel);
