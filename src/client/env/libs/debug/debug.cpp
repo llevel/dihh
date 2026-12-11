@@ -357,10 +357,15 @@ int debug_getconstant(lua_State* L)
     if (Func->isC)
         luaL_argerror(L, 1, ("function has no constants"));
     const auto p = (Proto*)Func->l.p;
-    if (!p || p->sizek <= 0)
-        luaL_argerror(L, 1, ("function has no constants"));
-    if (idx < 1 || idx > p->sizek)
+    // A Luau function without constants is not an error: Roblox returns nil
+    // for every index instead of rejecting the call.
+    if (!p || idx < 1)
         luaL_argerror(L, 2, ("index out of range"));
+    if (idx > p->sizek)
+    {
+        lua_pushnil(L);
+        return 1;
+    }
     const auto k = &p->k[idx - 1];
     if (k->tt == LUA_TNIL || k->tt == LUA_TTABLE || k->tt == LUA_TFUNCTION)
     {
@@ -550,14 +555,29 @@ bool is_internal_stack_frame(CallInfo* ci)
     const char* source = proto && proto->source ? getstr(proto->source) : nullptr;
     return source && strcmp(source, ("=hookfunction")) == 0;
 }
+CallInfo* first_caller_ci(lua_State* target)
+{
+    if (!target)
+        return nullptr;
+    CallInfo* ci = target->ci;
+    // Depending on the client build the executor's own C function either owns
+    // a CallInfo (newer Luau) or reuses the caller's one (Lua 5.1 style). Only
+    // skip the top frame when it really is a C frame.
+    if (ci > target->base_ci && ci->func && ttisfunction(ci->func))
+    {
+        Closure* closure = clvalue(ci->func);
+        if (closure && closure->isC)
+            --ci;
+    }
+    return ci;
+}
 CallInfo* resolve_visible_stack_level(lua_State* target, int level)
 {
     if (!target || level <= 0)
         return nullptr;
     int visibleLevel = 0;
-    for (CallInfo* ci = target->ci; ci > target->base_ci;)
+    for (CallInfo* ci = first_caller_ci(target); ci > target->base_ci; --ci)
     {
-        --ci;
         if (is_internal_stack_frame(ci))
             continue;
         if (++visibleLevel == level)
@@ -586,7 +606,6 @@ bool resolve_stack_target(lua_State* L, int argPos, int& out_level, CallInfo*& o
     out_level = 0;
     out_ci = nullptr;
     out_cl = nullptr;
-    const int stack_size = static_cast<int>(L->ci - L->base_ci);
     if (lua_isnumber(L, argPos))
     {
         out_level = lua_tointeger(L, argPos);
@@ -599,18 +618,19 @@ bool resolve_stack_target(lua_State* L, int argPos, int& out_level, CallInfo*& o
     }
     else if (lua_isfunction(L, argPos))
     {
-        for (int i = 1; i < stack_size; ++i)
+        int visibleLevel = 0;
+        for (CallInfo* ci = first_caller_ci(L); ci > L->base_ci; --ci)
         {
-            CallInfo* ci = L->ci - i;
             if (is_internal_stack_frame(ci))
                 continue;
+            ++visibleLevel;
             if (!ci->func || !ttisfunction(ci->func))
                 continue;
             Closure* active = clvalue(ci->func);
             Closure* wanted = clvalue(luaA_toobject(L, argPos));
             if (active == wanted)
             {
-                out_level = i;
+                out_level = visibleLevel;
                 out_ci = ci;
                 break;
             }
@@ -693,24 +713,12 @@ int debug_getstack(lua_State* L)
         const int idx = lua_tointeger(L, arg + 2) - 1;
         if (idx < 0 || idx >= frame_size)
         {
-            if (arg > 0)
-            {
-                lua_pushnil(L);
-                return 1;
-            }
-
-            // foreign-thread compatibility
             luaL_argerror(L, arg + 2, ("index out of range"));
             return 0;
         }
         StkId slot = ci->base + idx;
         if (slot < target->stack || slot >= target->stack + target->stacksize)
         {
-            if (arg > 0)
-            {
-                lua_pushnil(L);
-                return 1;
-            }
             luaL_argerror(L, arg + 2, ("index out of range"));
             return 0;
         }

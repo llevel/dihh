@@ -932,10 +932,14 @@ void PushGCObjects(lua_State* L, bool includeTables)
                       if (isdead(luaThread->global, gcObj))
                           return false;
 
+                      // Roblox's getgc(false) only yields functions; tables,
+                      // userdata, threads and buffers only show up when the
+                      // caller explicitly asks for the full collection.
                       const auto gcObjectType = gcObj->gch.tt;
-                      if (gcObjectType == LUA_TFUNCTION || gcObjectType == LUA_TTHREAD ||
-                          gcObjectType == LUA_TUSERDATA || gcObjectType == LUA_TBUFFER ||
-                          (gcObjectType == LUA_TTABLE && context->includeTables))
+                      if (gcObjectType == LUA_TFUNCTION ||
+                          (context->includeTables &&
+                           (gcObjectType == LUA_TTABLE || gcObjectType == LUA_TUSERDATA ||
+                            gcObjectType == LUA_TTHREAD || gcObjectType == LUA_TBUFFER)))
                       {
                           lua_rawcheckstack(luaThread, 2);
                           luaThread->top->value.gc = gcObj;
