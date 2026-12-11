@@ -4396,33 +4396,12 @@ struct Compiler
         bytecode.emitABC(LOP_RETURN, uint8_t(temp), multRet ? 0 : uint8_t(stat->list.size + 1), 0);
     }
 
-    bool areLocalsRedundant(AstStatLocal* stat)
-    {
-        // Extra expressions may have side effects
-        if (stat->values.size > stat->vars.size)
-            return false;
-
-        for (AstLocal* local : stat->vars)
-        {
-            Variable* v = variables.find(local);
-            if (!v || !v->constant)
-                return false;
-
-            if (FFlag::LuauExportValueSyntax && local->isExported && (!FFlag::LuauOptimizeExportTable || exports.exportedTableCid == -1))
-            {
-                // exported locals must be written to the export table
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     void compileStatLocal(AstStatLocal* stat)
     {
-        // Optimization: we don't need to allocate and assign const locals, since their uses will be constant-folded
-        if (options.optimizationLevel >= 1 && areLocalsRedundant(stat))
-            return;
+        // Executor compatibility: constant locals stay materialized in a
+        // register. Roblox's compiler does the same, and debug.getstack is
+        // expected to expose those slots (CET / UNC). The upstream
+        // "redundant const locals" elimination is intentionally disabled.
 
         // Optimization: for 1-1 local assignments, we can reuse the register *if* neither local is mutated
         if (options.optimizationLevel >= 1 && stat->vars.size == 1 && stat->values.size == 1)
