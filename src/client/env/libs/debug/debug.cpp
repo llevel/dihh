@@ -357,15 +357,19 @@ int debug_getconstant(lua_State* L)
     if (Func->isC)
         luaL_argerror(L, 1, ("function has no constants"));
     const auto p = (Proto*)Func->l.p;
-    // A Luau function without constants is not an error: Roblox returns nil
-    // for every index instead of rejecting the call.
     if (!p || idx < 1)
         luaL_argerror(L, 2, ("index out of range"));
-    if (idx > p->sizek)
+    // A function without a constant table yields nil for every positive
+    // index (CET expects this for empty functions). Out-of-range indexes on
+    // a real table still error: pcall-based enumeration relies on the error
+    // to stop, and returning nil there would loop forever.
+    if (p->sizek <= 0)
     {
         lua_pushnil(L);
         return 1;
     }
+    if (idx > p->sizek)
+        luaL_argerror(L, 2, ("index out of range"));
     const auto k = &p->k[idx - 1];
     if (k->tt == LUA_TNIL || k->tt == LUA_TTABLE || k->tt == LUA_TFUNCTION)
     {
