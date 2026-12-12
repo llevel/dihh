@@ -15,6 +15,26 @@
 #include <filesystem>
 #include <thread>
 
+bool patch(void* address, const void* bytes, size_t length) {
+    DWORD old = 0;
+
+    if (!VirtualProtect(address, length, PAGE_WRITECOPY, &old))
+        return false;
+
+    memcpy(address, bytes, length);
+
+    VirtualProtect(address, length, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), address, length);
+
+    return true;
+}
+
+void LuauLoadDtc() {
+    HMODULE rbx = GetModuleHandleA("RobloxPlayerBeta.exe");
+    const uint8_t hi[] = { 0xeb }; // jmp
+    patch((unsigned char*)rbx + 0x24683b0, hi, sizeof(hi));
+}
+
 void raknetwatcher()
 {
     while (true)
@@ -65,21 +85,23 @@ void MainThread(HMODULE hModule)
     // std::thread(raknetwatcher).detach();
 }
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
+
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID)
 {
-    if (ul_reason_for_call == DLL_PROCESS_ATTACH)
+    LuauLoadDtc();
+    switch (reason)
     {
-
-        DisableThreadLibraryCalls(hModule);
-
-        // creates Logs.log next to Module.dll
-
-#ifdef _DEBUG
-        CrashHandler::Initialize();
-#endif
-
-        std::thread(MainThread, hModule).detach();
+        case DLL_PROCESS_ATTACH:
+            DisableThreadLibraryCalls(hModule);
+            std::thread(MainThread, hModule).detach();
+            #ifdef _DEBUG
+                CrashHandler::Initialize();
+            #endif
+        break;
+        
+        case DLL_PROCESS_DETACH:
+   
+        break;
     }
-
     return TRUE;
 }
