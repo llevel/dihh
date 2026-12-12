@@ -28,6 +28,9 @@ ImFont* g_Fonts[4] = {nullptr, nullptr, nullptr, nullptr};
 std::mutex g_pendingMutex;
 std::vector<PendingImage> g_pending;
 
+std::mutex g_releaseMutex;
+std::vector<void*> g_pendingReleases;
+
 std::atomic<std::uint64_t> g_nextId{1};
 
 const char* kMetaName = ("ShitaroDrawing");
@@ -47,12 +50,18 @@ bool ImGuiReady()
 
 ImFont* PickFont(int idx)
 {
-    if (!ImGuiReady())
-        return nullptr;
     if (idx < 0 || idx > 3)
         idx = 0;
+    // The cached fonts can be measured from the Lua thread, where no ImGui
+    // context exists; only fall back to the global font atlas on the render
+    // thread.
     if (g_Fonts[idx] && g_Fonts[idx]->IsLoaded())
         return g_Fonts[idx];
+    for (ImFont* candidate : g_Fonts)
+        if (candidate && candidate->IsLoaded())
+            return candidate;
+    if (!ImGuiReady())
+        return nullptr;
     return ImGui::GetIO().Fonts->Fonts[0];
 }
 
@@ -73,7 +82,11 @@ void RecalcTextBounds(Object* o)
         o->textBoundsY = o->textSize;
         return;
     }
-    float sz = o->textSize < 1.0f ? 1.0f : o->textSize;
+    float sz = o->textSize;
+    if (!std::isfinite(sz) || sz < 1.0f)
+        sz = 1.0f;
+    if (sz > 1024.0f)
+        sz = 1024.0f;
     sz *= (g_dpiScale > 0.0f ? g_dpiScale : 1.0f);
     ImVec2 v = f->CalcTextSizeA(sz, FLT_MAX, 0.0f, o->text.c_str());
     o->textBoundsX = v.x;
@@ -245,11 +258,27 @@ void ReleaseTexture(Object* o)
 {
     if (!o || !o->texSrv)
         return;
-    if (g_ReleaseImageFn)
-        g_ReleaseImageFn(o->texSrv);
+    {
+        std::lock_guard<std::mutex> lk(g_releaseMutex);
+        g_pendingReleases.push_back(o->texSrv);
+    }
     o->texSrv = nullptr;
     o->texW = 0;
     o->texH = 0;
+}
+
+void DrainPendingReleases()
+{
+    std::vector<void*> local;
+    {
+        std::lock_guard<std::mutex> lk(g_releaseMutex);
+        if (g_pendingReleases.empty())
+            return;
+        local.swap(g_pendingReleases);
+    }
+    if (g_ReleaseImageFn)
+        for (void* srv : local)
+            g_ReleaseImageFn(srv);
 }
 
 void EraseObject(const ObjectRef& target)
@@ -622,6 +651,8 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
         }
         break;
     case Kind::Text:
+        if (!strcmp(key, ("TextBounds")))
+            luaL_error(L, ("'TextBounds' is read-only"));
         if (!strcmp(key, ("Text")))
         {
             size_t n = 0;
@@ -654,34 +685,30 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
         if (!strcmp(key, ("OutlineColor")))
         {
             float r = o->outR, g = o->outG, b = o->outB;
-            if (ReadColor3(L, vidx, r, g, b))
-            {
-                o->outR = r;
-                o->outG = g;
-                o->outB = b;
-            }
+            if (!ReadColor3(L, vidx, r, g, b))
+                luaL_argerror(L, vidx, ("Color3 expected"));
+            o->outR = r;
+            o->outG = g;
+            o->outB = b;
             return;
         }
         if (!strcmp(key, ("Position")))
         {
-            ReadVector2(L, vidx, o->posX, o->posY);
+            if (!ReadVector2(L, vidx, o->posX, o->posY))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("Font")))
         {
-            int f = (int)luaL_checkinteger(L, vidx);
-            if (f < 0)
-                f = 0;
-            if (f > 3)
-                f = 3;
-            o->font = f;
+            o->font = (int)luaL_checkinteger(L, vidx);
             return;
         }
         break;
     case Kind::Circle:
         if (!strcmp(key, ("Position")))
         {
-            ReadVector2(L, vidx, o->posX, o->posY);
+            if (!ReadVector2(L, vidx, o->posX, o->posY))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("Radius")))
@@ -691,16 +718,12 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
         }
         if (!strcmp(key, ("NumSides")))
         {
-            int n = (int)luaL_checkinteger(L, vidx);
-            if (n < 3)
-                n = 3;
-            if (n > 128)
-                n = 128;
-            o->numSides = n;
+            o->numSides = (int)luaL_checkinteger(L, vidx);
             return;
         }
         if (!strcmp(key, ("Filled")))
         {
+            luaL_checktype(L, vidx, LUA_TBOOLEAN);
             o->filled = lua_toboolean(L, vidx) != 0;
             return;
         }
@@ -708,16 +731,19 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
     case Kind::Square:
         if (!strcmp(key, ("Position")))
         {
-            ReadVector2(L, vidx, o->posX, o->posY);
+            if (!ReadVector2(L, vidx, o->posX, o->posY))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("Size")))
         {
-            ReadVector2(L, vidx, o->sizeX, o->sizeY);
+            if (!ReadVector2(L, vidx, o->sizeX, o->sizeY))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("Filled")))
         {
+            luaL_checktype(L, vidx, LUA_TBOOLEAN);
             o->filled = lua_toboolean(L, vidx) != 0;
             return;
         }
@@ -725,21 +751,25 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
     case Kind::Triangle:
         if (!strcmp(key, ("PointA")))
         {
-            ReadVector2(L, vidx, o->pAx, o->pAy);
+            if (!ReadVector2(L, vidx, o->pAx, o->pAy))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("PointB")))
         {
-            ReadVector2(L, vidx, o->pBx, o->pBy);
+            if (!ReadVector2(L, vidx, o->pBx, o->pBy))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("PointC")))
         {
-            ReadVector2(L, vidx, o->pCx, o->pCy);
+            if (!ReadVector2(L, vidx, o->pCx, o->pCy))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("Filled")))
         {
+            luaL_checktype(L, vidx, LUA_TBOOLEAN);
             o->filled = lua_toboolean(L, vidx) != 0;
             return;
         }
@@ -747,26 +777,31 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
     case Kind::Quad:
         if (!strcmp(key, ("PointA")))
         {
-            ReadVector2(L, vidx, o->pAx, o->pAy);
+            if (!ReadVector2(L, vidx, o->pAx, o->pAy))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("PointB")))
         {
-            ReadVector2(L, vidx, o->pBx, o->pBy);
+            if (!ReadVector2(L, vidx, o->pBx, o->pBy))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("PointC")))
         {
-            ReadVector2(L, vidx, o->pCx, o->pCy);
+            if (!ReadVector2(L, vidx, o->pCx, o->pCy))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("PointD")))
         {
-            ReadVector2(L, vidx, o->pDx, o->pDy);
+            if (!ReadVector2(L, vidx, o->pDx, o->pDy))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("Filled")))
         {
+            luaL_checktype(L, vidx, LUA_TBOOLEAN);
             o->filled = lua_toboolean(L, vidx) != 0;
             return;
         }
@@ -774,12 +809,14 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
     case Kind::Image:
         if (!strcmp(key, ("Position")))
         {
-            ReadVector2(L, vidx, o->posX, o->posY);
+            if (!ReadVector2(L, vidx, o->posX, o->posY))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("Size")))
         {
-            ReadVector2(L, vidx, o->sizeX, o->sizeY);
+            if (!ReadVector2(L, vidx, o->sizeX, o->sizeY))
+                luaL_argerror(L, vidx, ("Vector2 expected"));
             return;
         }
         if (!strcmp(key, ("Rounding")))
@@ -798,6 +835,8 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
             const char* s = luaL_checklstring(L, vidx, &n);
             o->imageData.assign(s ? s : (""), n);
             o->texDirty = true;
+            if (o->imageData.empty())
+                ReleaseTexture(o);
             return;
         }
         if (!strcmp(key, ("Uri")) || !strcmp(key, ("Url")))
@@ -863,6 +902,9 @@ void ClearAll()
         ReleaseTexture(u.get());
         u->destroyed = true;
         u->visible = false;
+        u->text.clear();
+        u->imageData.clear();
+        u->imageUri.clear();
     }
     g_objects.clear();
     g_lookup.clear();
@@ -995,6 +1037,7 @@ int L_SetRenderProperty(lua_State* L)
 
 void RenderAll(ImDrawList* dl)
 {
+    DrainPendingReleases();
     if (!dl || !ImGuiReady())
         return;
 
@@ -1032,13 +1075,16 @@ void RenderAll(ImDrawList* dl)
 
     for (Object* o : ordered)
     {
-        float alpha = o->transparency;
-        if (!std::isfinite(alpha))
+        // Transparency is true transparency: 0 is fully opaque, 1 is fully
+        // transparent. Convert it to the alpha used by the renderer.
+        float transparency = o->transparency;
+        if (!std::isfinite(transparency))
             continue;
-        if (alpha < 0.0f)
-            alpha = 0.0f;
-        if (alpha > 1.0f)
-            alpha = 1.0f;
+        if (transparency < 0.0f)
+            transparency = 0.0f;
+        if (transparency > 1.0f)
+            transparency = 1.0f;
+        const float alpha = 1.0f - transparency;
         if (alpha <= 0.0f)
             continue;
 
@@ -1072,8 +1118,8 @@ void RenderAll(ImDrawList* dl)
             float renderSize = o->textSize * s;
             if (!std::isfinite(renderSize) || renderSize < 1.0f)
                 renderSize = 1.0f;
-            if (renderSize > 128.0f)
-                renderSize = 128.0f;
+            if (renderSize > 1024.0f)
+                renderSize = 1024.0f;
 
             const ImVec2 measured = font->CalcTextSizeA(renderSize, FLT_MAX, 0.0f, o->text.c_str());
             o->textBoundsX = measured.x;
@@ -1114,8 +1160,8 @@ void RenderAll(ImDrawList* dl)
             int n = o->numSides;
             if (n < 3)
                 n = 3;
-            if (n > 128)
-                n = 128;
+            if (n > 512)
+                n = 512;
 
             if (o->filled)
                 dl->AddCircleFilled(ImVec2(cx, cy), rad, col, n);
@@ -1188,14 +1234,20 @@ void RenderAll(ImDrawList* dl)
             if (Culled(a.x, a.y, b.x, b.y, display))
                 break;
 
-            if (o->texDirty && g_UploadImageFn && !o->imageData.empty())
+            if (o->texDirty)
             {
-                if (o->texSrv && g_ReleaseImageFn)
-                    g_ReleaseImageFn(o->texSrv);
-                int w = 0, h = 0;
-                o->texSrv = g_UploadImageFn(o->imageData.data(), o->imageData.size(), &w, &h);
-                o->texW = w;
-                o->texH = h;
+                if (o->imageData.empty())
+                {
+                    ReleaseTexture(o);
+                }
+                else if (g_UploadImageFn)
+                {
+                    ReleaseTexture(o);
+                    int w = 0, h = 0;
+                    o->texSrv = g_UploadImageFn(o->imageData.data(), o->imageData.size(), &w, &h);
+                    o->texW = w;
+                    o->texH = h;
+                }
                 o->texDirty = false;
             }
 
@@ -1272,7 +1324,11 @@ void register_lib(lua_State* L)
     lua_setfield(L, -2, ("Plex"));
     lua_pushinteger(L, 3);
     lua_setfield(L, -2, ("Monospace"));
-    lua_setfield(L, -2, ("Fonts"));
+    // `Drawing.Fonts` is the standard font enum table; `Drawing.Font` is kept
+    // as an alias for implementations that expose the singular name.
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -3, ("Fonts"));
+    lua_setfield(L, -2, ("Font"));
 
     lua_setglobal(L, ("Drawing"));
 

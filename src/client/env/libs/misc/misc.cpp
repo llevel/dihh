@@ -22,6 +22,7 @@
 #include <lualib.h>
 #include <nlohmann/json.hpp>
 #include <shlobj.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <cctype>
@@ -45,10 +46,30 @@ namespace Miscellaneous
 {
 
 // Tovek local decompiler client
+// Tovek local decompiler client
 namespace Tovek
 {
 static std::mutex LaunchMutex;
-static bool Launched = false;
+// Lifetime guard ---------------------------------------------------------
+// The server must never outlive the Roblox session that started it:
+//  * Every server we spawn (or adopt) lives inside a Job Object with
+//    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE. JobHandle is deliberately kept
+//    open for the whole session and never inherited by children; when
+//    Roblox exits - clean exit, crash, or Task Manager kill - the OS
+//    closes the handle and Windows terminates every process in the job.
+//    No cleanup code has to run inside the dying client.
+//  * ServerProcess is kept so liveness can be polled. This replaces the
+//    old sticky "Launched" flag: a dead server is respawned instead of
+//    every request waiting out the deadline against a corpse.
+//  * GuardExistingServers() runs once, before the first request (and
+//    before the early probe spawn), sweeping servers left over from a
+//    previous session: orphans whose parent Roblox is gone are killed so
+//    port 3000 is free, live ones are adopted into our job so they die
+//    with this session too.
+static HANDLE JobHandle = nullptr;
+static HANDLE ServerProcess = nullptr;
+static DWORD ServerPid = 0;
+static bool ExistingGuarded = false;
 
 static std::wstring ModuleDirectory()
 {
@@ -66,6 +87,7 @@ static std::wstring ModuleDirectory()
         return {};
     return full.substr(0, slash);
 }
+
 std::wstring DecompilerPath()
 {
     static const std::wstring cached = []() -> std::wstring
@@ -94,6 +116,120 @@ std::wstring DecompilerPath()
     }();
     return cached;
 }
+
+// Create (once) the kill-on-close job. The handle is intentionally never
+// closed by us: process teardown closes it, and that close is exactly
+// what kills the server. Windows 8+ supports nested jobs, so this works
+// even when the Roblox client already runs inside another job.
+// Call with LaunchMutex held.
+static HANDLE EnsureJob()
+{
+    if (JobHandle)
+        return JobHandle;
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (!job)
+        return nullptr;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+    {
+        CloseHandle(job);
+        return nullptr;
+    }
+    JobHandle = job;
+    return JobHandle;
+}
+
+// Liveness check, call with LaunchMutex held. Drops the handle of an
+// exited server so the next LaunchServer() spawns a fresh one.
+static bool ServerAlive()
+{
+    if (!ServerProcess)
+        return false;
+    if (WaitForSingleObject(ServerProcess, 0) == WAIT_TIMEOUT)
+        return true;
+    CloseHandle(ServerProcess);
+    ServerProcess = nullptr;
+    ServerPid = 0;
+    return false;
+}
+
+// True only if parentPid still names the process that originally spawned
+// the child. Creation times are compared so a recycled PID (a new process
+// created *after* the child) is not mistaken for the original parent.
+static bool ParentStillAlive(DWORD parentPid, const FILETIME& childCreation)
+{
+    if (!parentPid)
+        return false;
+    HANDLE parent = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parentPid);
+    if (!parent)
+        return GetLastError() == ERROR_ACCESS_DENIED; // exists, but locked down
+    bool alive = false;
+    DWORD exitCode = 0;
+    FILETIME creation{}, exit{}, kernel{}, user{};
+    if (GetExitCodeProcess(parent, &exitCode) && exitCode == STILL_ACTIVE &&
+        GetProcessTimes(parent, &creation, &exit, &kernel, &user))
+    {
+        alive = CompareFileTime(&creation, &childCreation) <= 0;
+    }
+    CloseHandle(parent);
+    return alive;
+}
+
+// One-time sweep of decompiler.exe instances left over from earlier
+// sessions, run before the first request goes out (and before the probe
+// thread's early spawn). Without this, an orphan from a crashed/killed
+// Roblox keeps port 3000 busy forever and the fresh session would talk
+// to a server nobody owns.
+static void GuardExistingServers()
+{
+    const std::lock_guard<std::mutex> lock(LaunchMutex);
+    if (ExistingGuarded)
+        return;
+    ExistingGuarded = true;
+    HANDLE job = EnsureJob(); // null only if jobs are unavailable; orphans still get killed
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    if (Process32FirstW(snapshot, &entry))
+    {
+        do
+        {
+            if (_wcsicmp(entry.szExeFile, kExeName) != 0)
+                continue;
+            if (entry.th32ProcessID == ServerPid)
+                continue; // our own managed server, already inside the job
+            // AssignProcessToJobObject requires PROCESS_SET_QUOTA and
+            // PROCESS_TERMINATE; QUERY_LIMITED_INFORMATION is for times.
+            HANDLE process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                                         FALSE, entry.th32ProcessID);
+            if (!process)
+                continue;
+            FILETIME creation{}, exit{}, kernel{}, user{};
+            const bool haveTimes = GetProcessTimes(process, &creation, &exit, &kernel, &user) != 0;
+            if (haveTimes && !ParentStillAlive(entry.th32ParentProcessID, creation))
+            {
+                // Orphan of a dead Roblox session: nothing will ever reap
+                // it. Kill it so LaunchServer() can spawn a fresh server
+                // that is bound to this session's job from birth.
+                TerminateProcess(process, 0);
+            }
+            else if (job)
+            {
+                // Parent still alive (or unverifiable): adopt the server
+                // into our kill-on-close job instead of killing it, so it
+                // cannot outlive this session either. Nested jobs (Win8+)
+                // allow this even if it already sits in another job.
+                AssignProcessToJobObject(job, process);
+            }
+            CloseHandle(process);
+        } while (Process32NextW(snapshot, &entry));
+    }
+    CloseHandle(snapshot);
+}
+
 bool LaunchServer(std::wstring& error)
 {
     const std::lock_guard<std::mutex> lock(LaunchMutex);
@@ -103,26 +239,52 @@ bool LaunchServer(std::wstring& error)
         error = L"decompiler.exe not found next to Module.dll";
         return false;
     }
-    if (Launched)
+    // Replaces the old sticky "Launched" flag: if the server we spawned
+    // has exited, fall through and spawn a replacement.
+    if (ServerAlive())
         return true;
+    HANDLE job = EnsureJob();
+    if (!job)
+    {
+        error = L"could not create kill-on-close job object (" + std::to_wstring(GetLastError()) + L")";
+        return false;
+    }
     std::wstring command = L"\"" + path + L"\"";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESHOWWINDOW;
     startup.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION process{};
+    // CREATE_SUSPENDED: the server must be inside the job before its first
+    // instruction runs, so there is no window in which it could escape the
+    // kill-on-close guarantee (or spawn children outside the job).
     const BOOL ok = CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, FALSE,
-                                   CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup, &process);
+                                   CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED, nullptr, nullptr,
+                                   &startup, &process);
     if (!ok)
     {
         error = L"CreateProcessW failed (" + std::to_wstring(GetLastError()) + L")";
         return false;
     }
+    if (!AssignProcessToJobObject(job, process.hProcess))
+    {
+        const DWORD assignError = GetLastError();
+        TerminateProcess(process.hProcess, 0); // never let an unbound server run
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        error = L"AssignProcessToJobObject failed (" + std::to_wstring(assignError) + L")";
+        return false;
+    }
+    ResumeThread(process.hThread);
     CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    Launched = true;
+    // Keep the process handle for liveness polling; it is closed either by
+    // ServerAlive() when the server exits, or by the OS at session end.
+    // The job handle stays open: its close at session end kills the server.
+    ServerProcess = process.hProcess;
+    ServerPid = process.dwProcessId;
     return true;
 }
+
 static int RetryAfterSeconds(const cpr::Header& header, int fallback)
 {
     const auto it = header.find("Retry-After");
@@ -153,13 +315,15 @@ static std::string Send(const std::string& payload, const std::string& scriptNam
         status = -1;
         return "decompiler.exe not found next to Module.dll";
     }
+    // Lifetime guard: once per process, before the first request goes out.
+    GuardExistingServers();
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(kDeadlineSeconds);
     while (true)
     {
         cpr::Response response =
             cpr::Post(cpr::Url{kRawUrl}, header, cpr::Body{payload}, cpr::Timeout{kRequestTimeoutMs});
-
-        // 0 = libcurl never got a response: the server isn't up yet.
+        // 0 = libcurl never got a response: the server isn't up (or died);
+        // LaunchServer() re-checks liveness and respawns inside the job.
         if (response.status_code == 0)
         {
             std::wstring error;
@@ -176,7 +340,6 @@ static std::string Send(const std::string& payload, const std::string& scriptNam
             Sleep(30);
             continue;
         }
-
         if (response.status_code == 503)
         {
             if (std::chrono::steady_clock::now() >= deadline)
@@ -191,6 +354,7 @@ static std::string Send(const std::string& payload, const std::string& scriptNam
         return response.text;
     }
 }
+
 std::string Request(const std::string& bytecode, const std::string& scriptName, int& status)
 {
     status = 0;
@@ -202,7 +366,6 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
     std::string result;
     int finalStatus = 0;
     bool done = false;
-
     // First "this isn't parseable Luau bytecode" answer. Kept so a
     // completely hopeless upload still reports why it was rejected.
     std::string shapeError;
@@ -220,7 +383,6 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
             result = std::move(body);
             return;
         }
-
         // Wrong header/key shape: the bytes themselves are still worth
         // re-sending as other plausible readings of the same script.
         if (attemptStatus == 400 && body.find("deserialize") != std::string::npos)
@@ -232,17 +394,14 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
             }
             return;
         }
-
         // Anything else (transport failure, 500, unsupported version
         done = true;
         finalStatus = attemptStatus;
         result = std::move(body);
     };
-
     // 1. as stored by Roblox (opcode-encoded, key 203), then plain.
     tryVariant(bytecode, kEncodeKey);
     tryVariant(bytecode, 1);
-
     // 2. Byte 0 of a fetched script gets rewritten to the executor's
     // compiler version before it ever reaches us, which desyncs a
     // v10-v14 chunk. Restoring it is a one-byte fix, so sweep every
@@ -274,7 +433,6 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
     status = finalStatus;
     return result;
 }
-
 } // namespace Tovek
 
 // Existing functions
@@ -1166,7 +1324,7 @@ int decompile(lua_State* L)
                 if (status == 200)
                 {
                     char header[96];
-                    std::snprintf(header, sizeof(header), "-- Seliware: Decompiled in %.1fs\n\n", elapsed);
+                    std::snprintf(header, sizeof(header), "-- Paradox: Decompiled in %.1fs\n\n", elapsed);
                     output = std::string(header) + source;
                 }
                 else
@@ -1190,7 +1348,7 @@ int decompile(lua_State* L)
     if (status == 200)
     {
         char header[96];
-        std::snprintf(header, sizeof(header), "-- Seliware: Decompiled in %.1fs\n\n", elapsed);
+        std::snprintf(header, sizeof(header), "-- Paradox: Decompiled in %.1fs\n\n", elapsed);
         std::string result = std::string(header) + source;
         lua_pushlstring(L, result.c_str(), result.size());
         return 1;
@@ -2178,6 +2336,9 @@ void register_lib(lua_State* L)
         {
             if (Tovek::DecompilerPath().empty())
                 return;
+            // Sweep/adopt leftover servers before the early spawn so a stale
+            // orphan can't keep port 3000 occupied.
+            Tovek::GuardExistingServers();
             cpr::Response probe = cpr::Get(cpr::Url{ModuleInfo::DecompilerProbeUrl}, cpr::Timeout{150});
             if (probe.status_code == 0)
             {
