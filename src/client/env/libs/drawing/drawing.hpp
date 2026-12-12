@@ -34,7 +34,8 @@ struct Object
     bool visible = false;
     bool destroyed = false;
     float r = 1.0f, g = 1.0f, b = 1.0f;
-    float transparency = 1.0f;
+    // 0 = fully opaque, 1 = fully transparent (sUNC semantics).
+    float transparency = 0.0f;
     float thickness = 1.0f;
     int zindex = 0;
 
@@ -98,6 +99,11 @@ struct PendingImage
 };
 extern std::mutex g_pendingMutex;
 extern std::vector<PendingImage> g_pending;
+
+// Textures are created by the renderer but may be detached from the Lua
+// thread; releases are deferred to the render thread.
+extern std::mutex g_releaseMutex;
+extern std::vector<void*> g_pendingReleases;
 
 extern std::atomic<std::uint64_t> g_nextId;
 

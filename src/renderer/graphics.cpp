@@ -1,5 +1,6 @@
 #include "renderer/graphics.hpp"
 
+#include "client/env/libs/drawing/drawing.hpp"
 #include "client/env/libs/drawing/helpers/immediate.hpp"
 #include "core/diagnostics/log.hpp"
 #include "core/scheduler/scheduler.hpp"
@@ -7,6 +8,11 @@
 #include "renderer/ui/ui.hpp"
 
 #include <imgui/addons/imgui_notify.h>
+
+#include <wincodec.h>
+
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "ole32.lib")
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
 
@@ -59,6 +65,111 @@ bool acquire_render_device(IDXGISwapChain* swapchain, DXGI_SWAP_CHAIN_DESC& desc
         release_probe_reference(device);
     }
     return acquired;
+}
+
+// Decodes an image byte string (PNG, JPEG, BMP, GIF, ...) through WIC and
+// uploads it as a D3D11 shader resource view for Drawing.Image objects.
+void* upload_drawing_image(const void* data, size_t size, int* out_w, int* out_h)
+{
+    if (out_w)
+        *out_w = 0;
+    if (out_h)
+        *out_h = 0;
+
+    auto* renderer = module::core::graphics::graphics.get();
+    if (!data || size == 0 || size > MAXDWORD || !renderer || !renderer->d3d11_device)
+        return nullptr;
+
+    const HRESULT com_result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool com_initialized = SUCCEEDED(com_result);
+
+    IWICImagingFactory* factory = nullptr;
+    IWICStream* stream = nullptr;
+    IWICBitmapDecoder* decoder = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICFormatConverter* converter = nullptr;
+    ID3D11Texture2D* texture = nullptr;
+    ID3D11ShaderResourceView* view = nullptr;
+    std::vector<BYTE> pixels;
+
+    do
+    {
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
+            break;
+        if (FAILED(factory->CreateStream(&stream)))
+            break;
+        if (FAILED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(const_cast<void*>(data)),
+                                                static_cast<DWORD>(size))))
+            break;
+        if (FAILED(factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder)))
+            break;
+        if (FAILED(decoder->GetFrame(0, &frame)))
+            break;
+        if (FAILED(factory->CreateFormatConverter(&converter)))
+            break;
+        if (FAILED(converter->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0,
+                                         WICBitmapPaletteTypeCustom)))
+            break;
+
+        UINT width = 0;
+        UINT height = 0;
+        if (FAILED(converter->GetSize(&width, &height)) || width == 0 || height == 0 || width > 16384 ||
+            height > 16384)
+            break;
+
+        const UINT stride = width * 4;
+        const UINT byte_count = stride * height;
+        pixels.resize(byte_count);
+        if (FAILED(converter->CopyPixels(nullptr, stride, byte_count, pixels.data())))
+            break;
+
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = width;
+        desc.Height = height;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA sub{};
+        sub.pSysMem = pixels.data();
+        sub.SysMemPitch = stride;
+
+        if (FAILED(renderer->d3d11_device->CreateTexture2D(&desc, &sub, &texture)))
+            break;
+        if (FAILED(renderer->d3d11_device->CreateShaderResourceView(texture, nullptr, &view)))
+            break;
+
+        if (out_w)
+            *out_w = static_cast<int>(width);
+        if (out_h)
+            *out_h = static_cast<int>(height);
+    } while (false);
+
+    if (texture)
+        texture->Release();
+    if (converter)
+        converter->Release();
+    if (frame)
+        frame->Release();
+    if (decoder)
+        decoder->Release();
+    if (stream)
+        stream->Release();
+    if (factory)
+        factory->Release();
+    if (com_initialized)
+        CoUninitialize();
+
+    return view;
+}
+
+void release_drawing_image(void* resource)
+{
+    if (resource)
+        static_cast<ID3D11ShaderResourceView*>(resource)->Release();
 }
 } // namespace
 
@@ -198,7 +309,7 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         ui_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", font_size, &main_cfg, ui_ranges);
 
     if (!ui_font)
-        io.Fonts->AddFontDefault();
+        ui_font = io.Fonts->AddFontDefault();
 
     if (font_exists("C:\\Windows\\Fonts\\segmdl2.ttf"))
     {
@@ -210,15 +321,17 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segmdl2.ttf", font_size, &icon_cfg, icon_ranges);
     }
 
+    ImFont* mono_font = nullptr;
     if (font_exists("C:\\Windows\\Fonts\\consola.ttf"))
     {
         ImFontConfig mono_cfg;
         mono_cfg.OversampleH = 3;
         mono_cfg.OversampleV = 2;
         mono_cfg.PixelSnapH = true;
-        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 14.5f * dpi_scale, &mono_cfg, ui_ranges);
+        mono_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 14.5f * dpi_scale, &mono_cfg, ui_ranges);
     }
 
+    ImFont* bold_font = nullptr;
     if (font_exists("C:\\Windows\\Fonts\\segoeuib.ttf"))
     {
         ImFontConfig bold_cfg;
@@ -226,10 +339,30 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         bold_cfg.OversampleV = 2;
         bold_cfg.PixelSnapH = true;
         bold_cfg.RasterizerMultiply = 1.15f;
-        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 16.0f * dpi_scale, &bold_cfg, ui_ranges);
+        bold_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 16.0f * dpi_scale, &bold_cfg, ui_ranges);
     }
 
+    // Appended last so the indices used by the rest of the UI remain stable.
+    // Regular Segoe UI backs the "System" font and, as a substitute for the
+    // unavailable IBM Plex Sans, "Plex" as well.
+    ImFont* system_font = nullptr;
+    if (font_exists("C:\\Windows\\Fonts\\segoeui.ttf"))
+        system_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", font_size, &main_cfg, ui_ranges);
+
     io.Fonts->Build();
+
+    // Hook the standard Drawing library up to the renderer. Drawing objects
+    // use screen-space coordinates, matching Camera.ViewportSize, so no DPI
+    // scaling is applied to their positions.
+    Drawing::g_dpiScale = 1.0f;
+    Drawing::g_UploadImageFn = &upload_drawing_image;
+    Drawing::g_ReleaseImageFn = &release_drawing_image;
+    ImFont* fallback_font = ui_font ? ui_font : (io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr);
+    Drawing::g_Fonts[0] = fallback_font;
+    Drawing::g_Fonts[1] = system_font ? system_font : fallback_font;
+    Drawing::g_Fonts[2] = system_font ? system_font : fallback_font;
+    Drawing::g_Fonts[3] = mono_font ? mono_font : fallback_font;
+    (void)bold_font;
 
     ImGuiStyle& style = ImGui::GetStyle();
 
@@ -379,6 +512,7 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
     // that touches ImGui.
     ui::c_ui::flush_toasts();
 
+    Drawing::RenderAll(ImGui::GetBackgroundDrawList());
     DrawingImmediate::RenderOverlay();
 
     if (show_ui)
